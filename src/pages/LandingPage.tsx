@@ -11,6 +11,7 @@ import {
   Film,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ProductGuideSection } from "@/components/landing/ProductGuideSection";
 
 interface ShowcaseSlide {
   id: number;
@@ -433,6 +434,11 @@ export function LandingPage() {
           </div>
         </div>
       </section>
+
+      {/* ═══════════════════════════════════════════════════════════════════════
+          DETAILED HOW-TO-USE GUIDE & FLOW DIAGRAMS
+         ═══════════════════════════════════════════════════════════════════════ */}
+      <ProductGuideSection />
 
       {/* ═══════════════════════════════════════════════════════════════════════
           CINEMATIC FULL-SCREEN VIDEO PLAYER MODAL
