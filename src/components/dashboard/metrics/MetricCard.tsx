@@ -65,7 +65,7 @@ export function MetricCard({
         className={cn(
           "mt-4 font-mono text-4xl font-bold tabular-nums leading-none tracking-tight",
           "transition-colors duration-500",
-          hasValue ? accentClass : "text-muted-foreground/35",
+          hasValue ? accentClass : "text-muted-foreground/75",
           hasValue && isLive && "drop-shadow-sm",
         )}
       >
@@ -87,7 +87,7 @@ export function MetricCard({
           className="absolute bottom-0 left-0 h-[2px] w-full rounded-full"
           style={{
             background:
-              "linear-gradient(90deg, transparent 0%, #00B496 50%, transparent 100%)",
+              "linear-gradient(90deg, transparent 0%, var(--primary) 50%, transparent 100%)",
           }}
         />
       )}

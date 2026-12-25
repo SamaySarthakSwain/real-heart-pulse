@@ -283,7 +283,10 @@ export class VoiceController {
     onEnd?: () => void,
     customPersonality?: VoicePersonality
   ): void {
-    if (!isSpeechSynthesisSupported()) return;
+    if (!isSpeechSynthesisSupported()) {
+      onEnd?.();
+      return;
+    }
 
     this.stopSpeaking();
 
@@ -296,7 +299,10 @@ export class VoiceController {
       .replace(/\s+/g, " ")
       .trim();
 
-    if (!cleanText) return;
+    if (!cleanText) {
+      onEnd?.();
+      return;
+    }
 
     const utterance = new SpeechSynthesisUtterance(cleanText);
     utterance.lang = langCode;

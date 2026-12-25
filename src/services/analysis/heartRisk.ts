@@ -41,7 +41,7 @@ export interface RiskAnalysis {
   spo2: VitalStats;
   temperature: VitalStats;
   motion: VitalStats;
-  restingLikely: boolean;
+  restingLikely: boolean | null;
   conditions: ConditionRisk[];
 }
 
@@ -108,14 +108,23 @@ export function analyseRisk(input: AnalysisInput): RiskAnalysis {
   const temperature = stats(input.temperatureValues);
   const motion = stats(input.motionValues);
 
+  let firstT: number | null = null;
+  let lastT = -Infinity;
+  if (input.ecgTimes.length === input.ecgValues.length) {
+    for (let i = 0; i < input.ecgTimes.length; i++) {
+      const v = input.ecgValues[i]!;
+      const t = input.ecgTimes[i]!;
+      if (!Number.isFinite(v) || !Number.isFinite(t) || t <= lastT) continue;
+      if (firstT === null) firstT = t;
+      lastT = t;
+    }
+  }
   const windowSeconds =
-    input.ecgTimes.length > 1
-      ? ((input.ecgTimes[input.ecgTimes.length - 1] as number) - (input.ecgTimes[0] as number)) /
-        1000
-      : 0;
+    firstT !== null && lastT > firstT ? (lastT - firstT) / 1000 : 0;
 
-  // Rest detection from the BMI323: little movement variance around 1 g.
-  const restingLikely = motion.sd !== null ? motion.sd < 0.08 : false;
+  // Rest detection from the BMI323: null when IMU is absent or only 1 sample exists.
+  const restingLikely =
+    motion.count >= 2 && motion.sd !== null ? motion.sd < 0.08 : null;
 
   // Heart rate: prefer the ECG-derived rate, fall back to the firmware BPM.
   const heartRate = ecg.heartRate ?? bpm.mean;
@@ -138,7 +147,7 @@ export function analyseRisk(input: AnalysisInput): RiskAnalysis {
   if (bpm.count > 0) confidence += 10;
   if (temperature.count > 0) confidence += 10;
   if (motion.count > 0) confidence += 10;
-  if (!restingLikely && motion.count > 0) confidence *= 0.75; // motion artefact penalty
+  if (restingLikely === false && motion.count >= 2) confidence *= 0.75; // motion artefact penalty
   confidence = Math.round(Math.max(0, Math.min(100, confidence)));
 
   const conditions: ConditionRisk[] = [];

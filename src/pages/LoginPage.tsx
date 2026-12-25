@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 import { LoginForm } from "@/components/auth/LoginForm";
@@ -11,32 +11,15 @@ export type AuthMode = "login" | "register" | "forgot";
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const currentPatient = usePatientStore((s) => s.getCurrentPatient());
-
-  const [mode, setMode] = useState<AuthMode>("login");
-
-  // Synchronize initial mode from URL search param if present (e.g., /login?mode=register)
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const urlMode = params.get("mode");
-      if (urlMode === "register" || urlMode === "forgot" || urlMode === "login") {
-        setMode(urlMode);
-      }
-    }
-  }, []);
+  const search = useSearch({ from: "/login" });
+  const mode: AuthMode = search.mode ?? "login";
 
   const handleModeChange = (newMode: AuthMode) => {
-    setMode(newMode);
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      if (newMode === "login") {
-        url.searchParams.delete("mode");
-      } else {
-        url.searchParams.set("mode", newMode);
-      }
-      window.history.replaceState({}, "", url.toString());
-    }
+    void navigate({
+      to: "/login",
+      search: newMode === "login" ? {} : { mode: newMode },
+      replace: true,
+    });
   };
 
   const handleLoginSuccess = () => {
@@ -45,21 +28,20 @@ export function LoginPage() {
       toast.info(`Welcome, ${patient.name}!`, {
         description: "Please complete your initial Patient Profile & Health Assessment before entering the dashboard.",
       });
-      navigate({ to: "/assessment" });
+      void navigate({ to: "/assessment" });
     } else {
       toast.success(`Welcome back, ${patient?.name || "Patient"}!`, {
         description: "Secure session verified. Opening your real-time cardiac dashboard...",
       });
-      navigate({ to: "/dashboard" });
+      void navigate({ to: "/dashboard" });
     }
   };
 
   const handleRegisterSuccess = () => {
-    const patient = usePatientStore.getState().getCurrentPatient();
     toast.success("Account created successfully!", {
       description: `Welcome to HEART Health Hub. Let's complete your Patient Profile & Health Assessment.`,
     });
-    navigate({ to: "/assessment" });
+    void navigate({ to: "/assessment" });
   };
 
   // Dynamic titles and subtitles per mode

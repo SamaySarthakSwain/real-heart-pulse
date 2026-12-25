@@ -48,13 +48,23 @@ export interface VitalStats {
 export function stats(values: number[]): VitalStats {
   const clean = values.filter((v) => Number.isFinite(v));
   if (clean.length === 0) return { mean: null, min: null, max: null, sd: null, count: 0 };
-  const mean = clean.reduce((a, b) => a + b, 0) / clean.length;
-  const variance = clean.reduce((a, b) => a + (b - mean) ** 2, 0) / clean.length;
+  let sum = 0;
+  let min = clean[0]!;
+  let max = clean[0]!;
+  for (let i = 0; i < clean.length; i++) {
+    const v = clean[i]!;
+    sum += v;
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  const mean = sum / clean.length;
+  let varSum = 0;
+  for (let i = 0; i < clean.length; i++) varSum += (clean[i]! - mean) ** 2;
   return {
     mean,
-    min: Math.min(...clean),
-    max: Math.max(...clean),
-    sd: Math.sqrt(variance),
+    min,
+    max,
+    sd: Math.sqrt(varSum / clean.length),
     count: clean.length,
   };
 }
@@ -89,13 +99,32 @@ const EMPTY_ECG: EcgFeatures = {
  * Pan-Tompkins-style R peak detection, simplified for the AD8232 analog stream:
  * derivative -> squaring -> moving-window integration -> adaptive threshold.
  */
-export function extractEcgFeatures(values: number[], times: number[]): EcgFeatures {
+export function extractEcgFeatures(rawValues: number[], rawTimes: number[]): EcgFeatures {
+  if (rawValues.length < 200 || rawTimes.length !== rawValues.length) {
+    return { ...EMPTY_ECG, sampleCount: rawValues.length };
+  }
+
+  // Filter non-finite and duplicate/non-monotonic timestamps so burst packets never skew fs
+  const values: number[] = [];
+  const times: number[] = [];
+  let lastValidT = -Infinity;
+  for (let idx = 0; idx < rawValues.length; idx++) {
+    const v = rawValues[idx]!;
+    const t = rawTimes[idx]!;
+    if (!Number.isFinite(v) || !Number.isFinite(t)) continue;
+    if (t <= lastValidT) continue;
+    lastValidT = t;
+    values.push(v);
+    times.push(t);
+  }
+
   const n = values.length;
-  if (n < 200 || times.length !== n) return { ...EMPTY_ECG, sampleCount: n };
+  if (n < 200) return { ...EMPTY_ECG, sampleCount: n };
 
   const durationMs = (times[n - 1] as number) - (times[0] as number);
   if (!(durationMs > 1000)) return { ...EMPTY_ECG, sampleCount: n };
   const fs = ((n - 1) / durationMs) * 1000;
+  if (!Number.isFinite(fs) || fs <= 0) return { ...EMPTY_ECG, sampleCount: n };
 
   // 1. Derivative + squaring
   const squared = new Float64Array(n);
@@ -228,10 +257,10 @@ export function extractEcgFeatures(values: number[], times: number[]): EcgFeatur
       const qOnset = Math.max(0, p - Math.round(fs * 0.035));
       const tSearchEnd = Math.min(n - 1, p + Math.round(fs * Math.min(0.48, rrSec * 0.55)));
       
-      // Find T wave apex between +120ms and +350ms
-      let tApex = p + Math.round(fs * 0.18);
-      let tMaxVal = -Infinity;
+      // Find T wave apex between +100ms and +350ms
       const tSearchStart = Math.min(n - 1, p + Math.round(fs * 0.10));
+      let tApex = Math.min(tSearchEnd, p + Math.round(fs * 0.18));
+      let tMaxVal = -Infinity;
       for (let k = tSearchStart; k < tSearchEnd; k++) {
         const val = values[k] as number;
         if (val > tMaxVal) {
@@ -266,7 +295,8 @@ export function extractEcgFeatures(values: number[], times: number[]): EcgFeatur
           pApex = k;
         }
       }
-      const beatPr = ((qOnset - (pApex - Math.round(fs * 0.03))) / fs) * 1000;
+      const pOnset = Math.max(0, pApex - Math.round(fs * 0.03));
+      const beatPr = ((qOnset - pOnset) / fs) * 1000;
       if (beatPr >= 90 && beatPr <= 320) {
         prList.push(beatPr);
       }
@@ -284,8 +314,15 @@ export function extractEcgFeatures(values: number[], times: number[]): EcgFeatur
 
     // Baevsky Stress Index: SI = AMo / (2 * Mo * MxDMn)
     if (rr.length >= 5) {
-      const minRR = Math.min(...rr) / 1000;
-      const maxRR = Math.max(...rr) / 1000;
+      let minRRVal = rr[0]!;
+      let maxRRVal = rr[0]!;
+      for (let k = 1; k < rr.length; k++) {
+        const val = rr[k]!;
+        if (val < minRRVal) minRRVal = val;
+        if (val > maxRRVal) maxRRVal = val;
+      }
+      const minRR = minRRVal / 1000;
+      const maxRR = maxRRVal / 1000;
       const mxDMn = Math.max(0.04, maxRR - minRR); // Variation range in seconds
       
       // Modal bin (50 ms resolution)

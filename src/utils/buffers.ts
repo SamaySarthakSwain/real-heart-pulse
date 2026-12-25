@@ -66,4 +66,19 @@ export class RingBuffer {
     for (let i = 0; i < this.length; i++) out[i] = this.timeAt(i);
     return out;
   }
+
+  /** Reads only entries newer than `afterTime` (bounded by `maxCount`) without copying the full buffer. */
+  readSince(afterTime: number, maxCount = 1000): { values: number[]; times: number[] } {
+    const values: number[] = [];
+    const times: number[] = [];
+    const startIdx = Math.max(0, this.length - maxCount);
+    for (let i = startIdx; i < this.length; i++) {
+      const t = this.timeAt(i);
+      if (t > afterTime) {
+        values.push(this.at(i));
+        times.push(t);
+      }
+    }
+    return { values, times };
+  }
 }

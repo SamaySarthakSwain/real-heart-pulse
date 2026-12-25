@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ConnectionWizard } from "@/components/dashboard/connection/ConnectionWizard";
 import { HardwareTest } from "@/components/dashboard/diagnostics/HardwareTest";
 import { MedicalDisclaimer } from "@/components/dashboard/MedicalDisclaimer";
@@ -8,29 +8,36 @@ import { Diagnostics } from "@/pages/Diagnostics";
 const MAX_PINS: Array<[string, string, string]> = [
   ["VIN", "3.3V", "Power supply"],
   ["GND", "GND", "Ground"],
-  ["SDA", "GPIO 21", "I²C data"],
-  ["SCL", "GPIO 22", "I²C clock"],
+  ["SDA", "GPIO 21", "I²C data (shared bus)"],
+  ["SCL", "GPIO 22", "I²C clock (shared bus)"],
+];
+
+const AD8232_PINS: Array<[string, string, string]> = [
+  ["OUTPUT", "GPIO 34", "Analog ECG signal (ADC1_CH6, input-only)"],
+  ["LO+", "GPIO 32", "Lead-off detect positive (INPUT_PULLUP)"],
+  ["LO-", "GPIO 33", "Lead-off detect negative (INPUT_PULLUP)"],
+  ["3.3V / GND", "3.3V / GND", "Power & ground"],
+];
+
+const EXTRA_PINS: Array<[string, string, string]> = [
+  ["LM35 Vout", "GPIO 35", "Analog body temperature sensor (ADC1_CH7)"],
+  ["BMI323 IMU", "GPIO 21 / 22", "Shared I²C bus (addr 0x68 or 0x69, 20 Hz)"],
+  ["SSD1306 OLED", "GPIO 21 / 22", "Shared I²C bus (addr 0x3C, 128×64 display)"],
 ];
 
 type DeviceTab = "hardware" | "firmware" | "diagnostics";
 
 export function HardwareSetup() {
-  const [activeTab, setActiveTab] = useState<DeviceTab>(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const tab = params.get("tab");
-      if (tab === "firmware" || tab === "diagnostics") return tab;
-    }
-    return "hardware";
-  });
+  const { tab: searchTab } = useSearch({ from: "/hardware" });
+  const navigate = useNavigate();
+  const activeTab: DeviceTab = searchTab ?? "hardware";
 
-  const handleTabChange = (tab: DeviceTab) => {
-    setActiveTab(tab);
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      url.searchParams.set("tab", tab);
-      window.history.replaceState({}, "", url.toString());
-    }
+  const handleTabChange = (nextTab: DeviceTab) => {
+    void navigate({
+      to: "/hardware",
+      search: nextTab === "hardware" ? {} : { tab: nextTab },
+      replace: true,
+    });
   };
 
   return (
@@ -54,7 +61,7 @@ export function HardwareSetup() {
         </div>
 
         {/* Segmented Subgroup Switcher */}
-        <div className="inline-flex rounded-xl bg-muted/70 p-1 border border-border/60 shadow-inner">
+        <div className="inline-flex flex-wrap gap-1 rounded-xl bg-muted/70 p-1 border border-border/60 shadow-inner max-w-full">
           <button
             type="button"
             onClick={() => handleTabChange("hardware")}
@@ -107,15 +114,15 @@ export function HardwareSetup() {
                   <span className="text-primary font-medium">
                     HEART Embedded Systems
                   </span>
-                  . This dashboard reads whatever those sketches print over USB serial at 115200 baud.
+                  . This dashboard accepts telemetry from the ESP32 over USB serial at 115200 baud or optional Wi-Fi WebSocket on port <code className="rounded bg-muted px-1 font-mono text-xs">:81</code>.
                 </p>
               </div>
             </div>
             <pre className="overflow-auto rounded-xl border border-border bg-background p-4 font-mono text-xs text-muted-foreground leading-relaxed">
-              {`PHYSICAL SENSOR (AD8232 / MAX30102)
-   → ESP32 (acquisition + BPM/SpO₂ processing)
-   → USB Serial @ 115200 baud
-   → Browser (Web Serial API)
+              {`PHYSICAL SENSORS (AD8232 + MAX30102 + BMI323 + LM35)
+   → ESP32 (acquisition + Maxim HR/SpO₂ + SSD1306 OLED @ 0x3C)
+   → USB Serial @ 115200 baud  OR  Wi-Fi WebSocket :81
+   → Browser (Web Serial API / WebSocket)
    → Parser → Validator → Sensor Store → Real-time Dashboard`}
             </pre>
           </section>
@@ -180,45 +187,65 @@ export function HardwareSetup() {
               </table>
             </div>
             <p className="mt-3 text-xs text-muted-foreground">
-              I²C runs at 400 kHz (I2C_SPEED_FAST) in the reference sketches. Raw values stream at roughly 50 Hz.
+              I²C runs at 400 kHz (<code>I2C_SPEED_FAST</code>), shared by MAX30102, BMI323, and SSD1306. Combined dashboard packets stream at 10 Hz (<code>firmware.ino</code>); MAX30102 internal FIFO averages 4× from 100 sps to 25 sps.
             </p>
           </section>
 
-          {/* AD8232 note */}
+          {/* AD8232 + auxiliary sensors pinout */}
           <section className="rounded-2xl border bg-card p-5">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <span className="text-base">📈</span> AD8232 ECG → ESP32
+              <span className="text-base">📈</span> AD8232 ECG & Auxiliary Sensors → ESP32
             </h2>
-            <p className="mt-3 text-sm text-muted-foreground leading-relaxed">
-              The reference repository currently documents the MAX30102 wiring only; it does not publish
-              an AD8232 pinout. Pin assignments are therefore not shown here to avoid inventing them —
-              use the analog output pin and lead-off pins defined in your own AD8232 sketch, and make
-              the firmware print the sample as{" "}
-              <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
-                ECG:&lt;value&gt;
-              </code>{" "}
-              or as a CSV row so this dashboard can parse it.
+            <div className="mt-4 overflow-auto rounded-xl border border-border">
+              <table className="w-full text-left font-mono text-sm">
+                <thead className="bg-muted/60">
+                  <tr>
+                    {["Signal / Module", "ESP32", "Notes"].map((h) => (
+                      <th
+                        key={h}
+                        className="px-4 py-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+                      >
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...AD8232_PINS, ...EXTRA_PINS].map(([a, b, c]) => (
+                    <tr key={a} className="border-t border-border hover:bg-accent/40 transition-colors">
+                      <td className="px-4 py-2.5 font-semibold text-primary">{a}</td>
+                      <td className="px-4 py-2.5 text-foreground">{b}</td>
+                      <td className="px-4 py-2.5 text-muted-foreground">{c}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-3 text-xs text-muted-foreground">
+              <code>firmware/firmware.ino</code> samples the AD8232 at 500 Hz (<code>ECG_INTERVAL_US = 2000</code>); the in-app Firmware tab sketch samples at 250 Hz (<code>ECG_SAMPLE_HZ = 250</code>) and emits JSON packets at 50 Hz.
             </p>
           </section>
 
           {/* Serial formats */}
           <section className="rounded-2xl border bg-card p-5">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <span className="text-base">📡</span> Serial Formats Supported
+              <span className="text-base">📡</span> Serial & WebSocket Formats Supported
             </h2>
             <pre className="mt-4 overflow-auto rounded-xl border border-border bg-background p-4 font-mono text-xs leading-relaxed">
-              {`Max3010x_Raw_Values.ino   IR=52341\tRED=48213
+              {`firmware.ino (10 Hz)      ECG:2048, IR_Signal:52341, Red_Signal:48213, Finger:1, HR_Raw:76, HR_Valid:1, BPM:76.0, SpO2_Raw:98, SpO2_Valid:1, SpO2:98.0, BMI_AX:0.02, BMI_AY:-0.01, BMI_AZ:0.99, BMI_GX:0.4, BMI_GY:-0.2, BMI_GZ:0.1, AccMag:0.99, LM35:36.6, BMI_Temp:31.2, Motion:Still, LeadsOff:0
+Max3010x_Raw_Values.ino   IR=52341\tRED=48213
 Max3010x_BPM.ino          Signal:120, Threshold:80, BeatMarker:0
-Max3010x_SpO2.ino         IR_Signal:120, Threshold:80, Beat:0, BPM:38, SpO2:49
-JSON                      {"timestamp":123456,"ecg":2048,"ppgIR":52341,"ppgRed":48213,"bpm":76,"spo2":98}
+Max3010x_SpO2.ino         IR_Signal:120, Threshold:80, Beat:0, BPM:76, SpO2:98
+JSON (Firmware tab)       {"timestamp":123456,"ecg":2048,"ir":52341,"red":48213,"finger":1,"bpm":76,"spo2":98}
 CSV                       123456,2048,52341,48213,76,98`}
             </pre>
             <p className="mt-3 text-xs text-muted-foreground">
-              The SpO₂ sketch prints{" "}
+              Both <code>firmware.ino</code> and the Firmware tab sketch emit true unscaled{" "}
               <code className="rounded bg-muted px-1 font-mono text-xs">BPM</code> and{" "}
-              <code className="rounded bg-muted px-1 font-mono text-xs">SpO₂</code> divided by 2 for the
-              Arduino Serial Plotter. The parser multiplies them back by 2; adjust in Settings if your
-              firmware prints true values.
+              <code className="rounded bg-muted px-1 font-mono text-xs">SpO₂</code> values, so the
+              default plotter scale in Settings is{" "}
+              <code className="rounded bg-muted px-1 font-mono text-xs">1</code>. If you flash an
+              older Serial Plotter sketch that divides values by 2, change the scale factor in Settings.
             </p>
           </section>
 

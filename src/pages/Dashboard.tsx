@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { buffers, sessionRows, useSensorStore } from "@/store/sensorStore";
 import { ConnectionBar } from "@/components/dashboard/connection/ConnectionBar";
 import { MetricCard } from "@/components/dashboard/metrics/MetricCard";
 import { WaveformChart } from "@/components/dashboard/charts/WaveformChart";
+import { ChartErrorBoundary } from "@/components/dashboard/charts/ChartErrorBoundary";
 import { PipelineFlow } from "@/components/dashboard/diagnostics/PipelineFlow";
 import { MedicalDisclaimer } from "@/components/dashboard/MedicalDisclaimer";
 import { StatusPill, type PillTone } from "@/components/dashboard/StatusPill";
@@ -12,13 +14,17 @@ import { cn } from "@/lib/utils";
 import { ClinicalReportModal } from "@/components/dashboard/reports/ClinicalReportModal";
 import { AutoDiagnosticSessionCard } from "@/components/dashboard/diagnostics/AutoDiagnosticSessionCard";
 
-function useFreshness(time: number | null, windowMs = 2000) {
-  const [, tick] = useState(0);
+function useNowTick(intervalMs = 400) {
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const id = window.setInterval(() => tick((n) => n + 1), 400);
+    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
     return () => window.clearInterval(id);
-  }, []);
-  return time !== null && Date.now() - time < windowMs;
+  }, [intervalMs]);
+  return now;
+}
+
+function isFresh(time: number | null, now: number, windowMs = 2000) {
+  return time !== null && now - time < windowMs;
 }
 
 /* Section title with icon and optional trailing element */
@@ -50,21 +56,66 @@ function Divider() {
       className="h-px w-full rounded-full"
       style={{
         background:
-          "linear-gradient(90deg, transparent 0%, oklch(0.76 0.17 165 / 30%) 50%, transparent 100%)",
+          "linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--primary) 32%, transparent) 50%, transparent 100%)",
       }}
     />
   );
 }
 
 export function Dashboard() {
-  const s = useSensorStore();
+  // Granular selector avoids re-rendering Dashboard on unrelated packets like rawLog/latencyMs
+  const s = useSensorStore(
+    useShallow((st) => ({
+      connectionState: st.connectionState,
+      lastEcgTime: st.lastEcgTime,
+      lastPpgTime: st.lastPpgTime,
+      lastBpmTime: st.lastBpmTime,
+      lastSpo2Time: st.lastSpo2Time,
+      lastTemperatureTime: st.lastTemperatureTime,
+      lastImuTime: st.lastImuTime,
+      ecgLeadOff: st.ecgLeadOff,
+      fingerPresent: st.fingerPresent,
+      bpm: st.bpm,
+      spo2: st.spo2,
+      ecgCurrent: st.ecgCurrent,
+      ecgSampleRate: st.ecgSampleRate,
+      ecgSamples: st.ecgSamples,
+      ppgIRCurrent: st.ppgIRCurrent,
+      ppgRedCurrent: st.ppgRedCurrent,
+      ppgIRRaw: st.ppgIRRaw,
+      ppgRedRaw: st.ppgRedRaw,
+      ppgSampleRate: st.ppgSampleRate,
+      ppgSamples: st.ppgSamples,
+      temperature: st.temperature,
+      motionMagnitude: st.motionMagnitude,
+      accel: st.accel,
+      gyro: st.gyro,
+      imuUpdates: st.imuUpdates,
+      bpmUpdates: st.bpmUpdates,
+      spo2Updates: st.spo2Updates,
+      paused: st.paused,
+      setPaused: st.setPaused,
+      clearWaveforms: st.clearWaveforms,
+      enableAiVision: st.enableAiVision,
+      toggleAiVision: st.toggleAiVision,
+      sqiScore: st.sqiScore,
+      gradcamAttribution: st.gradcamAttribution,
+      timeWindowSeconds: st.settings.timeWindowSeconds,
+      recording: st.recording,
+      recordedRows: st.recordedRows,
+      startSession: st.startSession,
+      stopSession: st.stopSession,
+    })),
+  );
+  const now = useNowTick(400);
+  const [showRawPpg, setShowRawPpg] = useState(false);
   const live = s.connectionState === "CONNECTED";
-  const ecgLive = useFreshness(s.lastEcgTime, 4000) && live && !s.ecgLeadOff;
-  const ppgLive = useFreshness(s.lastPpgTime, 4000) && live && s.fingerPresent;
-  const bpmFresh = useFreshness(s.lastBpmTime, 8000) && live && s.fingerPresent;
-  const spo2Fresh = useFreshness(s.lastSpo2Time, 8000) && live && s.fingerPresent;
-  const tempFresh = useFreshness(s.lastTemperatureTime, 8000) && live;
-  const imuFresh = useFreshness(s.lastImuTime, 4000) && live;
+  const ecgLive = isFresh(s.lastEcgTime, now, 5000) && live && !s.ecgLeadOff;
+  const ppgLive = isFresh(s.lastPpgTime, now, 8000) && live && s.fingerPresent;
+  const bpmFresh = isFresh(s.lastBpmTime, now, 10000) && live && s.fingerPresent;
+  const spo2Fresh = isFresh(s.lastSpo2Time, now, 10000) && live && s.fingerPresent;
+  const tempFresh = isFresh(s.lastTemperatureTime, now, 8000) && live;
+  const imuFresh = isFresh(s.lastImuTime, now, 4000) && live;
 
   const signalTone = (fresh: boolean): PillTone => (fresh ? "ok" : live ? "warn" : "idle");
   const signalText = (fresh: boolean) => (fresh ? "LIVE" : live ? "WAITING" : "NO SIGNAL");
@@ -201,7 +252,9 @@ export function Dashboard() {
               <p className="mt-3 font-mono text-xs text-muted-foreground/70">
                 {s.fingerPresent && ppgLive
                   ? `${s.ppgSampleRate} samples/s · ${s.ppgSamples.toLocaleString()} samples`
-                  : "Place finger firmly on MAX30102 sensor"}
+                  : live && (s.ppgIRRaw !== null || s.ppgRedRaw !== null)
+                    ? `Place finger firmly (raw IR ${s.ppgIRRaw ?? "—"} · RED ${s.ppgRedRaw ?? "—"})`
+                    : "Place finger firmly on MAX30102 sensor"}
               </p>
             </section>
           </div>
@@ -305,7 +358,7 @@ export function Dashboard() {
         <SectionTitle
           icon="📉"
           trail={
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
                 variant="secondary"
@@ -326,7 +379,7 @@ export function Dashboard() {
                 size="sm"
                 variant={s.enableAiVision ? "default" : "secondary"}
                 className={`rounded-xl text-xs font-medium transition-all ${
-                  s.enableAiVision ? "bg-amber-500 hover:bg-amber-600 text-black shadow-md shadow-amber-500/20" : ""
+                  s.enableAiVision ? "bg-primary text-primary-foreground hover:bg-primary-hover shadow-sm" : ""
                 }`}
                 onClick={s.toggleAiVision}
                 title="Toggle real-time 1D Grad-CAM glowing heatmap on anomalous ECG segments"
@@ -338,77 +391,123 @@ export function Dashboard() {
           }
         >
           <div className="flex items-center gap-2">
-            <span>ECG Waveform — {s.settings.timeWindowSeconds}s window</span>
+            <span>ECG Waveform — {s.timeWindowSeconds}s window</span>
             {s.sqiScore !== null && (
-              <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-semibold ${
-                s.sqiScore >= 0.7 ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30" : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
+              <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-semibold border ${
+                s.sqiScore >= 0.7
+                  ? "bg-status-ok-bg text-status-ok border-status-ok-border"
+                  : "bg-status-warn-bg text-status-warn border-status-warn-border"
               }`}>
                 SQI: {(s.sqiScore * 100).toFixed(0)}%
               </span>
             )}
           </div>
         </SectionTitle>
-        <WaveformChart
-          buffer={buffers.ecg}
-          color="--signal-ecg"
-          label="ECG"
-          hasData={!s.ecgLeadOff && ecgLive && s.ecgSamples > 0}
-          paused={s.paused}
-          windowSeconds={s.settings.timeWindowSeconds}
-          height={220}
-          gradcamAttribution={s.gradcamAttribution}
-          enableAiVision={s.enableAiVision}
-          emptyMessage={
-            live
-              ? s.ecgLeadOff
-                ? "AD8232 Leads Off: Connect ECG electrode probes to skin"
-                : "Waiting for AD8232 ECG samples"
-              : "ECG: no signal — ESP32 disconnected"
-          }
-        />
+        <ChartErrorBoundary label="ECG">
+          <WaveformChart
+            buffer={buffers.ecg}
+            color="--signal-ecg"
+            label="ECG"
+            hasData={!s.ecgLeadOff && ecgLive && s.ecgSamples > 0}
+            paused={s.paused}
+            windowSeconds={s.timeWindowSeconds}
+            height={220}
+            gradcamAttribution={s.gradcamAttribution}
+            enableAiVision={s.enableAiVision}
+            emptyMessage={
+              live
+                ? s.ecgLeadOff
+                  ? "AD8232 Leads Off: Connect ECG electrode probes to skin"
+                  : "Waiting for AD8232 ECG samples"
+                : "ECG: no signal — ESP32 disconnected"
+            }
+          />
+        </ChartErrorBoundary>
       </section>
 
       {/* ── PPG waveforms ────────────────────────────────────────────────── */}
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-2xl border bg-card p-5 transition-all duration-300 hover:shadow-lg">
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-signal-ir">
-            <span>🔵</span> PPG Infrared (IR)
-          </h2>
-          <WaveformChart
-            buffer={buffers.ppgIR}
-            color="--signal-ir"
-            label="PPG IR"
-            hasData={s.fingerPresent && (ppgLive || s.ppgIRCurrent !== null) && s.ppgSamples > 0}
-            paused={s.paused}
-            windowSeconds={s.settings.timeWindowSeconds}
-            emptyMessage={
-              live
-                ? !s.fingerPresent
-                  ? "Place finger firmly on MAX30102 sensor"
-                  : "Acquiring MAX30102 IR pulse wave..."
-                : "PPG IR: no signal"
-            }
-          />
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-signal-ir">
+              <span>🔵</span> PPG Infrared (IR)
+              {showRawPpg && (
+                <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-status-info-bg text-status-info border border-status-info-border">
+                  RAW
+                </span>
+              )}
+            </h2>
+            <Button
+              size="sm"
+              variant={showRawPpg ? "default" : "outline"}
+              className="h-7 rounded-lg text-[11px] px-2.5"
+              onClick={() => setShowRawPpg((prev) => !prev)}
+              title="Toggle between finger-gated PPG and unfiltered raw MAX30102 stream"
+            >
+              {showRawPpg ? "Auto-Gate" : "Show Raw"}
+            </Button>
+          </div>
+          <ChartErrorBoundary label="PPG Infrared (IR)">
+            <WaveformChart
+              buffer={showRawPpg ? buffers.ppgIRRaw : buffers.ppgIR}
+              color="--signal-ir"
+              label="PPG IR"
+              hasData={
+                showRawPpg
+                  ? live && buffers.ppgIRRaw.size > 1
+                  : s.fingerPresent && (ppgLive || s.ppgIRCurrent !== null) && s.ppgSamples > 0
+              }
+              paused={s.paused}
+              windowSeconds={s.timeWindowSeconds}
+              emptyMessage={
+                live
+                  ? showRawPpg
+                    ? "Waiting for raw IR samples from MAX30102..."
+                    : s.ppgIRRaw !== null
+                      ? `Place finger firmly on MAX30102 (raw IR: ${s.ppgIRRaw})`
+                      : "Place finger firmly on MAX30102 sensor"
+                  : "PPG IR: no signal"
+              }
+            />
+          </ChartErrorBoundary>
         </section>
         <section className="rounded-2xl border bg-card p-5 transition-all duration-300 hover:shadow-lg">
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-signal-red">
-            <span>🔴</span> PPG Red
-          </h2>
-          <WaveformChart
-            buffer={buffers.ppgRed}
-            color="--signal-red"
-            label="PPG RED"
-            hasData={s.fingerPresent && (ppgLive || s.ppgRedCurrent !== null) && s.ppgSamples > 0}
-            paused={s.paused}
-            windowSeconds={s.settings.timeWindowSeconds}
-            emptyMessage={
-              live
-                ? !s.fingerPresent
-                  ? "Place finger firmly on MAX30102 sensor"
-                  : "Acquiring MAX30102 RED pulse wave..."
-                : "PPG RED: no signal"
-            }
-          />
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-signal-red">
+              <span>🔴</span> PPG Red
+              {showRawPpg && (
+                <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-status-info-bg text-status-info border border-status-info-border">
+                  RAW
+                </span>
+              )}
+            </h2>
+            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+              {live && s.ppgRedRaw !== null ? `raw: ${s.ppgRedRaw}` : ""}
+            </span>
+          </div>
+          <ChartErrorBoundary label="PPG Red">
+            <WaveformChart
+              buffer={showRawPpg ? buffers.ppgRedRaw : buffers.ppgRed}
+              color="--signal-red"
+              label="PPG RED"
+              hasData={
+                showRawPpg
+                  ? live && buffers.ppgRedRaw.size > 1
+                  : s.fingerPresent && (ppgLive || s.ppgRedCurrent !== null) && s.ppgSamples > 0
+              }
+              paused={s.paused}
+              windowSeconds={s.timeWindowSeconds}
+              emptyMessage={
+                live
+                  ? showRawPpg
+                    ? "Waiting for raw RED samples from MAX30102..."
+                    : s.ppgRedRaw !== null
+                      ? `Place finger firmly on MAX30102 (raw RED: ${s.ppgRedRaw})`
+                      : "Place finger firmly on MAX30102 sensor"
+                  : "PPG RED: no signal"
+              }
+            />
+          </ChartErrorBoundary>
         </section>
       </div>
 
@@ -418,43 +517,47 @@ export function Dashboard() {
         <div className="mt-3 grid gap-4 lg:grid-cols-2">
           <section className="rounded-2xl border bg-card p-5 transition-all duration-300 hover:shadow-lg">
             <h2 className="text-sm font-semibold">BPM Trend</h2>
-            <WaveformChart
-              buffer={buffers.bpm}
-              color="--signal-ecg"
-              label="BPM trend"
-              hasData={s.fingerPresent && (s.bpm ?? 0) > 0 && s.bpmUpdates > 0}
-              paused={s.paused}
-              windowSeconds={120}
-              height={140}
-              emptyMessage={
-                live
-                  ? !s.fingerPresent
-                    ? "Place finger on MAX30102 to track BPM"
-                    : "Waiting for BPM data"
-                  : "BPM: no signal"
-              }
-              fillWidth={true}
-            />
+            <ChartErrorBoundary label="BPM Trend">
+              <WaveformChart
+                buffer={buffers.bpm}
+                color="--signal-ecg"
+                label="BPM trend"
+                hasData={s.fingerPresent && (s.bpm ?? 0) > 0 && s.bpmUpdates > 0}
+                paused={s.paused}
+                windowSeconds={120}
+                height={140}
+                emptyMessage={
+                  live
+                    ? !s.fingerPresent
+                      ? "Place finger on MAX30102 to track BPM"
+                      : "Waiting for BPM data"
+                    : "BPM: no signal"
+                }
+                fillWidth={true}
+              />
+            </ChartErrorBoundary>
           </section>
           <section className="rounded-2xl border bg-card p-5 transition-all duration-300 hover:shadow-lg">
             <h2 className="text-sm font-semibold">SpO₂ Trend</h2>
-            <WaveformChart
-              buffer={buffers.spo2}
-              color="--signal-ir"
-              label="SpO2 trend"
-              hasData={s.fingerPresent && (s.spo2 ?? 0) >= 50 && s.spo2Updates > 0}
-              paused={s.paused}
-              windowSeconds={120}
-              height={140}
-              emptyMessage={
-                live
-                  ? !s.fingerPresent
-                    ? "Place finger on MAX30102 to track SpO₂"
-                    : "Waiting for SpO₂ data"
-                  : "SpO2: no signal"
-              }
-              fillWidth={true}
-            />
+            <ChartErrorBoundary label="SpO2 Trend">
+              <WaveformChart
+                buffer={buffers.spo2}
+                color="--signal-ir"
+                label="SpO2 trend"
+                hasData={s.fingerPresent && (s.spo2 ?? 0) >= 50 && s.spo2Updates > 0}
+                paused={s.paused}
+                windowSeconds={120}
+                height={140}
+                emptyMessage={
+                  live
+                    ? !s.fingerPresent
+                      ? "Place finger on MAX30102 to track SpO₂"
+                      : "Waiting for SpO₂ data"
+                    : "SpO2: no signal"
+                }
+                fillWidth={true}
+              />
+            </ChartErrorBoundary>
           </section>
         </div>
       </section>

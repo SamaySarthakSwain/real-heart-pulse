@@ -8,6 +8,7 @@ interface Step1PersonalProps {
   data: PatientProfileData;
   onChange: (patch: Partial<PatientProfileData>) => void;
   onNext: () => void;
+  hideNavButtons?: boolean;
 }
 
 interface Step1Errors {
@@ -20,7 +21,12 @@ interface Step1Errors {
   weightKg?: string | undefined;
 }
 
-export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
+export function Step1Personal({
+  data,
+  onChange,
+  onNext,
+  hideNavButtons = false,
+}: Step1PersonalProps) {
   const [unitHeight, setUnitHeight] = useState<"cm" | "ft">("cm");
   const [unitWeight, setUnitWeight] = useState<"kg" | "lbs">("kg");
   const [feet, setFeet] = useState<number>(data.heightCm ? Math.floor(data.heightCm / 30.48) : 5);
@@ -102,9 +108,9 @@ export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
   return (
     <div className="space-y-6">
       {/* Card Header & Avatar Upload */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 border-b border-slate-100 dark:border-slate-800 pb-5">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 border-b border-border pb-5">
         <div className="relative group">
-          <div className="h-20 w-20 rounded-full border-2 border-dashed border-orange-500/40 bg-orange-500/5 dark:bg-orange-500/10 flex items-center justify-center overflow-hidden text-orange-500 shadow-sm transition-transform group-hover:scale-105">
+          <div className="h-20 w-20 rounded-full border-2 border-dashed border-primary/45 bg-primary/8 flex items-center justify-center overflow-hidden text-primary shadow-xs transition-transform group-hover:scale-105">
             {data.profilePhoto ? (
               <img
                 src={data.profilePhoto}
@@ -112,12 +118,12 @@ export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
                 className="h-full w-full object-cover"
               />
             ) : (
-              <User className="h-10 w-10 text-orange-400 dark:text-orange-300" />
+              <User className="h-10 w-10 text-primary/75" />
             )}
           </div>
           <label
             htmlFor="patient-photo-input"
-            className="absolute bottom-0 right-0 h-7 w-7 rounded-full bg-[#FF6B00] text-white flex items-center justify-center shadow-md cursor-pointer hover:bg-orange-600 transition-colors"
+            className="absolute bottom-0 right-0 h-7 w-7 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow-sm cursor-pointer hover:bg-primary-hover transition-colors"
             title="Upload profile photo"
           >
             <Camera className="h-3.5 w-3.5" />
@@ -132,26 +138,26 @@ export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
         </div>
 
         <div className="space-y-1">
-          <h3 className="text-sm font-bold text-[#142033] dark:text-white flex items-center gap-2">
+          <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
             <span>Profile Photo</span>
-            <span className="text-[11px] font-normal text-[#667085] dark:text-slate-400">
+            <span className="text-[11px] font-normal text-muted-foreground">
               (Optional, JPG/PNG under 5MB)
             </span>
           </h3>
-          <p className="text-xs text-[#667085] dark:text-slate-400">
+          <p className="text-xs text-muted-foreground">
             A photo helps healthcare professionals confirm identity during clinical consultations.
           </p>
           {data.profilePhoto && (
             <button
               type="button"
               onClick={() => onChange({ profilePhoto: undefined })}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-500 hover:text-rose-600 transition-colors pt-0.5"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-status-critical hover:underline transition-colors pt-0.5"
             >
               <Trash2 className="h-3 w-3" />
               <span>Remove photo</span>
             </button>
           )}
-          {errors.photo && <p className="text-[11px] text-rose-500">{errors.photo}</p>}
+          {errors.photo && <p className="text-[11px] text-status-critical">{errors.photo}</p>}
         </div>
       </div>
 
@@ -161,9 +167,9 @@ export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
         <div className="sm:col-span-2 space-y-1.5">
           <label
             htmlFor="field-fullName"
-            className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+            className="block text-xs font-semibold text-foreground"
           >
-            Full Name <span className="text-rose-500">*</span>
+            Full Name <span className="text-status-critical">*</span>
           </label>
           <input
             id="field-fullName"
@@ -176,11 +182,11 @@ export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
             placeholder="Enter full name"
             className={`w-full rounded-xl border ${
               errors.fullName
-                ? "border-rose-500 ring-2 ring-rose-500/20"
-                : "border-[#D9E1EA] dark:border-slate-700/80 focus:border-[#FF6B00] focus:ring-2 focus:ring-[#FF6B00]/20"
-            } bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 px-3.5 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none transition-all`}
+                ? "border-destructive ring-2 ring-destructive/20"
+                : "border-input-border focus:border-input-focus focus:ring-2 focus:ring-ring/20"
+            } bg-input-bg py-2.5 px-3.5 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none transition-all`}
           />
-          {errors.fullName && <p className="text-[11px] text-rose-500">{errors.fullName}</p>}
+          {errors.fullName && <p className="text-[11px] text-status-critical">{errors.fullName}</p>}
         </div>
 
         {/* Date of Birth & Calculated Age */}
@@ -188,12 +194,12 @@ export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
           <div className="flex items-center justify-between">
             <label
               htmlFor="field-dob"
-              className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+              className="block text-xs font-semibold text-foreground"
             >
-              Date of Birth <span className="text-rose-500">*</span>
+              Date of Birth <span className="text-status-critical">*</span>
             </label>
             {data.age !== undefined && (
-              <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full">
+              <span className="text-[11px] font-medium text-status-ok bg-status-ok-bg border border-status-ok-border px-2 py-0.5 rounded-full">
                 Age: {data.age} years
               </span>
             )}
@@ -206,12 +212,12 @@ export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
               onChange={(e) => handleDobChange(e.target.value)}
               className={`w-full rounded-xl border ${
                 errors.dateOfBirth
-                  ? "border-rose-500 ring-2 ring-rose-500/20"
-                  : "border-[#D9E1EA] dark:border-slate-700/80 focus:border-[#FF6B00] focus:ring-2 focus:ring-[#FF6B00]/20"
-              } bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 px-3.5 text-sm text-[#142033] dark:text-slate-100 focus:outline-none transition-all`}
+                  ? "border-destructive ring-2 ring-destructive/20"
+                  : "border-input-border focus:border-input-focus focus:ring-2 focus:ring-ring/20"
+              } bg-input-bg py-2.5 px-3.5 text-sm text-foreground focus:outline-none transition-all`}
             />
           </div>
-          {errors.dateOfBirth && <p className="text-[11px] text-rose-500">{errors.dateOfBirth}</p>}
+          {errors.dateOfBirth && <p className="text-[11px] text-status-critical">{errors.dateOfBirth}</p>}
         </div>
 
         {/* Gender / Sex */}
@@ -254,18 +260,18 @@ export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
           <div className="flex items-center justify-between">
             <label
               htmlFor="field-height"
-              className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+              className="block text-xs font-semibold text-foreground"
             >
-              Height ({unitHeight}) <span className="text-rose-500">*</span>
+              Height ({unitHeight}) <span className="text-status-critical">*</span>
             </label>
-            <div className="flex items-center text-[10px] font-semibold bg-slate-200/70 dark:bg-slate-700 rounded-lg p-0.5">
+            <div className="flex items-center text-[10px] font-semibold bg-secondary border border-border rounded-lg p-0.5">
               <button
                 type="button"
                 onClick={() => setUnitHeight("cm")}
                 className={`px-1.5 py-0.5 rounded ${
                   unitHeight === "cm"
-                    ? "bg-[#FF6B00] text-white shadow-sm"
-                    : "text-slate-600 dark:text-slate-300"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 cm
@@ -275,8 +281,8 @@ export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
                 onClick={() => setUnitHeight("ft")}
                 className={`px-1.5 py-0.5 rounded ${
                   unitHeight === "ft"
-                    ? "bg-[#FF6B00] text-white shadow-sm"
-                    : "text-slate-600 dark:text-slate-300"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 ft/in
@@ -299,9 +305,9 @@ export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
               placeholder="e.g. 175"
               className={`w-full rounded-xl border ${
                 errors.heightCm
-                  ? "border-rose-500 ring-2 ring-rose-500/20"
-                  : "border-[#D9E1EA] dark:border-slate-700/80 focus:border-[#FF6B00] focus:ring-2 focus:ring-[#FF6B00]/20"
-              } bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 px-3.5 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none transition-all`}
+                  ? "border-destructive ring-2 ring-destructive/20"
+                  : "border-input-border focus:border-input-focus focus:ring-2 focus:ring-ring/20"
+              } bg-input-bg py-2.5 px-3.5 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none transition-all`}
             />
           ) : (
             <div className="grid grid-cols-2 gap-2">
@@ -317,7 +323,7 @@ export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
                   onChange({ heightCm: totalCm });
                 }}
                 placeholder="ft"
-                className="w-full rounded-xl border border-[#D9E1EA] dark:border-slate-700/80 bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 px-3 text-sm"
+                className="w-full rounded-xl border border-input-border bg-input-bg py-2.5 px-3 text-sm text-foreground"
               />
               <input
                 type="number"
@@ -331,11 +337,11 @@ export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
                   onChange({ heightCm: totalCm });
                 }}
                 placeholder="in"
-                className="w-full rounded-xl border border-[#D9E1EA] dark:border-slate-700/80 bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 px-3 text-sm"
+                className="w-full rounded-xl border border-input-border bg-input-bg py-2.5 px-3 text-sm text-foreground"
               />
             </div>
           )}
-          {errors.heightCm && <p className="text-[11px] text-rose-500">{errors.heightCm}</p>}
+          {errors.heightCm && <p className="text-[11px] text-status-critical">{errors.heightCm}</p>}
         </div>
 
         {/* Weight */}
@@ -343,18 +349,18 @@ export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
           <div className="flex items-center justify-between">
             <label
               htmlFor="field-weight"
-              className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+              className="block text-xs font-semibold text-foreground"
             >
-              Weight ({unitWeight}) <span className="text-rose-500">*</span>
+              Weight ({unitWeight}) <span className="text-status-critical">*</span>
             </label>
-            <div className="flex items-center text-[10px] font-semibold bg-slate-200/70 dark:bg-slate-700 rounded-lg p-0.5">
+            <div className="flex items-center text-[10px] font-semibold bg-secondary border border-border rounded-lg p-0.5">
               <button
                 type="button"
                 onClick={() => setUnitWeight("kg")}
                 className={`px-1.5 py-0.5 rounded ${
                   unitWeight === "kg"
-                    ? "bg-[#FF6B00] text-white shadow-sm"
-                    : "text-slate-600 dark:text-slate-300"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 kg
@@ -364,8 +370,8 @@ export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
                 onClick={() => setUnitWeight("lbs")}
                 className={`px-1.5 py-0.5 rounded ${
                   unitWeight === "lbs"
-                    ? "bg-[#FF6B00] text-white shadow-sm"
-                    : "text-slate-600 dark:text-slate-300"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 lbs
@@ -388,9 +394,9 @@ export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
               placeholder="e.g. 70"
               className={`w-full rounded-xl border ${
                 errors.weightKg
-                  ? "border-rose-500 ring-2 ring-rose-500/20"
-                  : "border-[#D9E1EA] dark:border-slate-700/80 focus:border-[#FF6B00] focus:ring-2 focus:ring-[#FF6B00]/20"
-              } bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 px-3.5 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none transition-all`}
+                  ? "border-destructive ring-2 ring-destructive/20"
+                  : "border-input-border focus:border-input-focus focus:ring-2 focus:ring-ring/20"
+              } bg-input-bg py-2.5 px-3.5 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none transition-all`}
             />
           ) : (
             <input
@@ -406,24 +412,26 @@ export function Step1Personal({ data, onChange, onNext }: Step1PersonalProps) {
                 onChange({ weightKg: valKg });
               }}
               placeholder="e.g. 154"
-              className="w-full rounded-xl border border-[#D9E1EA] dark:border-slate-700/80 bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 px-3.5 text-sm text-[#142033] dark:text-slate-100 focus:outline-none"
+              className="w-full rounded-xl border border-input-border bg-input-bg py-2.5 px-3.5 text-sm text-foreground focus:outline-none"
             />
           )}
-          {errors.weightKg && <p className="text-[11px] text-rose-500">{errors.weightKg}</p>}
+          {errors.weightKg && <p className="text-[11px] text-status-critical">{errors.weightKg}</p>}
         </div>
       </div>
 
       {/* Step Actions */}
-      <div className="pt-4 flex justify-end">
-        <button
-          type="button"
-          onClick={validateAndProceed}
-          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#FF8A00] px-6 py-2.5 text-sm font-semibold text-white shadow-md shadow-orange-500/20 hover:from-orange-600 hover:to-amber-600 hover:shadow-lg transition-all"
-        >
-          <span>Continue to Contact Details</span>
-          <ArrowRight className="h-4 w-4" />
-        </button>
-      </div>
+      {!hideNavButtons && (
+        <div className="pt-4 flex justify-end">
+          <button
+            type="button"
+            onClick={validateAndProceed}
+            className="inline-flex items-center gap-2 rounded-xl bg-primary hover:bg-primary-hover px-6 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span>Continue to Contact Details</span>
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

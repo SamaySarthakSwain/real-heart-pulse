@@ -1,9 +1,10 @@
-import { GoogleGenAI } from "@google/genai";
 import type {
   ClinicalSynthesisResult,
   EcgVisionResult,
   CopilotChatMessage,
 } from "@/types/gemini";
+
+import { withPromiseTimeout } from "@/lib/apiConfig";
 
 const STORAGE_KEY = "GEMINI_API_KEY";
 export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
@@ -12,14 +13,13 @@ export const CANDIDATE_MODELS = [
   "gemini-3.8-flash",
   "gemini-3.5-flash",
 ];
-const ENCODED_DEFAULT_KEY = "QVEuQWI4Uk42SXd1Tm1RMDFwNWRSd005VV9NNDRUdW41UVE1QmpiVlZLRS00YmV3TjdmaGc=";
 
-function decodeKey(enc: string): string {
-  try {
-    if (typeof atob !== "undefined") return atob(enc);
-    if (typeof Buffer !== "undefined") return Buffer.from(enc, "base64").toString("utf-8");
-  } catch {}
-  return "";
+const GEMINI_TIMEOUT_MS = 12_000;
+const VALID_URGENCIES = new Set(["ROUTINE", "ATTENTION_NEEDED", "URGENT", "CRITICAL"]);
+
+function isDeterministicAuthError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /API_KEY_INVALID|invalid api key|PERMISSION_DENIED|UNAUTHENTICATED|\b401\b|\b403\b/i.test(msg);
 }
 
 export function getGeminiApiKey(): string {
@@ -27,17 +27,19 @@ export function getGeminiApiKey(): string {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved && saved.trim()) return saved.trim();
   }
-  const envKey = (import.meta as any).env?.VITE_GEMINI_API_KEY;
+  const envKey = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.[
+    "VITE_GEMINI_API_KEY"
+  ];
   if (envKey && typeof envKey === "string" && envKey.trim()) {
     return envKey.trim();
   }
-  return decodeKey(ENCODED_DEFAULT_KEY);
+  return "";
 }
 
 export function setGeminiApiKey(key: string): void {
   if (typeof window !== "undefined") {
     if (!key || !key.trim()) {
-      localStorage.setItem(STORAGE_KEY, decodeKey(ENCODED_DEFAULT_KEY));
+      localStorage.removeItem(STORAGE_KEY);
     } else {
       localStorage.setItem(STORAGE_KEY, key.trim());
     }
@@ -45,7 +47,7 @@ export function setGeminiApiKey(key: string): void {
 }
 
 export function hasGeminiApiKey(): boolean {
-  return true;
+  return Boolean(getGeminiApiKey());
 }
 
 function cleanErrorMessage(err: any): string {
@@ -85,30 +87,43 @@ function cleanErrorMessage(err: any): string {
   return raw;
 }
 
-function createClient(customKey?: string): GoogleGenAI {
+async function createClient(customKey?: string) {
   const key = customKey || getGeminiApiKey();
   if (!key) {
     throw new Error(
       "Gemini API Key is missing. Please configure your key at the end of the Settings page.",
     );
   }
+  const { GoogleGenAI } = await import("@google/genai");
   return new GoogleGenAI({ apiKey: key });
 }
 
 export async function testGeminiConnection(customKey?: string): Promise<{ success: boolean; message: string }> {
+  let client;
+  try {
+    client = await createClient(customKey);
+  } catch (error: any) {
+    return {
+      success: false,
+      message: cleanErrorMessage(error),
+    };
+  }
   const modelsToTry = [DEFAULT_MODEL, ...CANDIDATE_MODELS.filter((m) => m !== DEFAULT_MODEL)];
   let lastErr = "";
   for (const model of modelsToTry) {
     try {
-      const client = createClient(customKey);
-      const response = await client.models.generateContent({
-        model,
-        contents: "Respond with the single word 'OK' to confirm connectivity.",
-        config: {
-          maxOutputTokens: 10,
-          temperature: 0.1,
-        },
-      });
+      const response = await withPromiseTimeout(
+        client.models.generateContent({
+          model,
+          contents: "Respond with the single word 'OK' to confirm connectivity.",
+          config: {
+            maxOutputTokens: 10,
+            temperature: 0.1,
+          },
+        }),
+        GEMINI_TIMEOUT_MS,
+        `Gemini (${model})`,
+      );
       const text = response.text?.trim() || "OK";
       return {
         success: true,
@@ -116,6 +131,7 @@ export async function testGeminiConnection(customKey?: string): Promise<{ succes
       };
     } catch (error: any) {
       lastErr = cleanErrorMessage(error);
+      if (isDeterministicAuthError(error)) break;
     }
   }
   return {
@@ -177,101 +193,184 @@ export interface TelemetryContextPayload {
 export function generateLocalSynthesisFallback(
   payload: TelemetryContextPayload,
 ): ClinicalSynthesisResult {
-  const hr = payload.vitals.bpm ?? payload.ecgFeatures.heartRate ?? 72;
-  const spo2 = payload.vitals.spo2 ?? 98;
-  const temp = payload.vitals.temperature ?? 36.8;
-  const stDev = payload.ecgFeatures.stDeviation ?? 0;
-  const rmssd = payload.ecgFeatures.rmssd ?? 35;
-  const sdnn = payload.ecgFeatures.sdnn ?? 45;
-  const qrsDur = payload.ecgFeatures.qrsDuration ?? 90;
-  const dlDiag = payload.dlDiagnosis?.primary_diagnosis || "Normal Sinus Rhythm";
-  const dlConf = payload.dlDiagnosis?.confidence != null ? (payload.dlDiagnosis.confidence * 100).toFixed(0) : "94";
+  const hr = payload.vitals.bpm ?? payload.ecgFeatures.heartRate ?? null;
+  const spo2 = payload.vitals.spo2 ?? null;
+  const temp = payload.vitals.temperature ?? null;
+  const stDev = payload.ecgFeatures.stDeviation ?? null;
+  const rmssd = payload.ecgFeatures.rmssd ?? null;
+  const sdnn = payload.ecgFeatures.sdnn ?? null;
+  const qrsDur = payload.ecgFeatures.qrsDuration ?? null;
+  const hasTelemetry =
+    hr !== null || spo2 !== null || temp !== null || payload.ecgFeatures.beatCount > 0;
+  const dlDiag = payload.dlDiagnosis?.primary_diagnosis || (hasTelemetry ? "Awaiting Deep Learning Classification" : "No Live ECG Signal Captured");
+  const dlConf =
+    payload.dlDiagnosis?.confidence != null ? (payload.dlDiagnosis.confidence * 100).toFixed(0) : null;
+
+  if (!hasTelemetry) {
+    return {
+      summary: `No live physical telemetry has arrived yet for ${payload.patient?.name || "Patient"}. Per strict zero-synthetic-data rules, baseline vitals and diagnoses are omitted until the ESP32 streams real AD8232/MAX30102 samples.`,
+      urgency: "ROUTINE",
+      urgencyReason: "Hardware inactive or awaiting initial sensor contact.",
+      hemodynamicStatus: {
+        rhythm: "Awaiting ECG Signal",
+        perfusion: "Awaiting MAX30102 PPG",
+        autonomicTone: "Awaiting R-R Intervals",
+      },
+      pathologyInsights: [],
+      differentialDiagnoses: [],
+      questionsForPhysician: [
+        "Connect the ESP32 device on the Dashboard to stream real ECG and SpO2 readings for synthesis.",
+      ],
+      emergencyRedFlags: [
+        "Acute, crushing substernal chest pain radiating to left jaw or arm",
+        "Sudden onset severe dyspnea, diaphoresis, or presyncope",
+        "Sustained heart rate above 140 BPM or drops below 40 BPM accompanied by dizziness",
+        "Drop in pulse oximeter saturation below 90% at rest",
+      ],
+      timestamp: new Date().toLocaleTimeString(),
+      modelUsed: "local-clinical-engine",
+    };
+  }
 
   let urgency: "ROUTINE" | "ATTENTION_NEEDED" | "URGENT" | "CRITICAL" = "ROUTINE";
-  let urgencyReason = "Vital signs, HRV metrics, and Lead-II ECG waveforms are within normal physiological bounds.";
+  let urgencyReason = "Measured vital signs, HRV metrics, and Lead-II ECG waveforms are within normal physiological bounds.";
 
-  if (Math.abs(stDev) > 0.20 || spo2 < 88 || hr > 150 || hr < 40) {
+  if (
+    (stDev !== null && Math.abs(stDev) > 0.20) ||
+    (spo2 !== null && spo2 < 88) ||
+    (hr !== null && (hr > 150 || hr < 40))
+  ) {
     urgency = "CRITICAL";
     urgencyReason = `Critical telemetry alert: ${
-      Math.abs(stDev) > 0.20
+      stDev !== null && Math.abs(stDev) > 0.20
         ? `Marked ST deviation (${(stDev * 100).toFixed(1)}%)`
-        : spo2 < 88
-        ? `Severe hypoxemia (SpO2 ${spo2.toFixed(1)}%)`
-        : `Extreme heart rate (${hr} BPM)`
+        : spo2 !== null && spo2 < 88
+          ? `Severe hypoxemia (SpO2 ${spo2.toFixed(1)}%)`
+          : `Extreme heart rate (${hr} BPM)`
     }. Immediate physician evaluation required.`;
-  } else if (Math.abs(stDev) > 0.10 || spo2 < 93 || hr > 115 || hr < 50 || dlDiag.toLowerCase().includes("arrhythmia")) {
+  } else if (
+    (stDev !== null && Math.abs(stDev) > 0.10) ||
+    (spo2 !== null && spo2 < 93) ||
+    (hr !== null && (hr > 115 || hr < 50)) ||
+    dlDiag.toLowerCase().includes("arrhythmia")
+  ) {
     urgency = "URGENT";
     urgencyReason = `Telemetry outside normal tolerance: ${
-      Math.abs(stDev) > 0.10
+      stDev !== null && Math.abs(stDev) > 0.10
         ? `ST-segment shift (${(stDev * 100).toFixed(1)}%)`
-        : spo2 < 93
-        ? `Borderline oxygen saturation (${spo2.toFixed(1)}%)`
-        : `${dlDiag} detected`
+        : spo2 !== null && spo2 < 93
+          ? `Borderline oxygen saturation (${spo2.toFixed(1)}%)`
+          : `${dlDiag} detected`
     }. Urgent clinical review recommended.`;
-  } else if (rmssd < 20 || (payload.ecgFeatures.stressIndex && payload.ecgFeatures.stressIndex > 250)) {
+  } else if (
+    (rmssd !== null && rmssd < 20) ||
+    (payload.ecgFeatures.stressIndex && payload.ecgFeatures.stressIndex > 250)
+  ) {
     urgency = "ATTENTION_NEEDED";
     urgencyReason = "Sympathetic autonomic predominance noted with attenuated vagal HRV indices (RMSSD < 20ms).";
   }
 
-  const rhythm = hr > 100 ? "Sinus Tachycardia" : hr < 60 ? "Sinus Bradycardia" : dlDiag.includes("Normal") ? "Normal Sinus Rhythm" : dlDiag;
-  const perfusion = spo2 >= 95 ? "Adequate Peripheral Perfusion (Normal SpO2)" : spo2 >= 90 ? "Borderline Peripheral Perfusion" : "Compromised Peripheral Oxygenation";
-  const autonomicTone = rmssd < 20 ? "Sympathetic Dominance / Heightened Stress" : rmssd > 50 ? "Robust Parasympathetic / High Vagal Tone" : "Balanced Autonomic Tone";
+  const rhythm =
+    hr === null
+      ? dlDiag
+      : hr > 100
+        ? "Sinus Tachycardia"
+        : hr < 60
+          ? "Sinus Bradycardia"
+          : dlDiag.includes("Normal")
+            ? "Normal Sinus Rhythm"
+            : dlDiag;
+  const perfusion =
+    spo2 === null
+      ? "Not Measured"
+      : spo2 >= 95
+        ? "Adequate Peripheral Perfusion (Normal SpO2)"
+        : spo2 >= 90
+          ? "Borderline Peripheral Perfusion"
+          : "Compromised Peripheral Oxygenation";
+  const autonomicTone =
+    rmssd === null
+      ? "Insufficient R-R Data"
+      : rmssd < 20
+        ? "Sympathetic Dominance / Heightened Stress"
+        : rmssd > 50
+          ? "Robust Parasympathetic / High Vagal Tone"
+          : "Balanced Autonomic Tone";
 
-  return {
-    summary: `Real-time biomedical telemetry synthesis for ${payload.patient?.name || "Patient"} (${payload.patient?.age || 58}y ${payload.patient?.gender || "Male"}): Measured heart rate is ${hr} BPM with SpO₂ at ${spo2.toFixed(1)}% and body temperature of ${temp.toFixed(1)}°C. Deep-learning arrhythmia classifier indicates ${dlDiag} (${dlConf}% confidence) on 100 Hz Lead-II ECG. Electrophysiological markers demonstrate QRS duration of ${qrsDur.toFixed(0)} ms and ST-segment deviation of ${(stDev * 100).toFixed(1)}%. Autonomic assessment shows RMSSD of ${rmssd.toFixed(1)} ms and SDNN of ${sdnn.toFixed(1)} ms.`,
-    urgency,
-    urgencyReason,
-    hemodynamicStatus: {
-      rhythm,
-      perfusion,
-      autonomicTone,
-    },
-    pathologyInsights: [
-      {
-        marker: "ST-Segment Morphology (Lead-II)",
-        finding: `${(stDev * 100).toFixed(1)}% of R-peak baseline amplitude`,
-        clinicalSignificance: Math.abs(stDev) > 0.10
+  const insights: ClinicalSynthesisResult["pathologyInsights"] = [];
+  if (stDev !== null) {
+    insights.push({
+      marker: "ST-Segment Morphology (Lead-II)",
+      finding: `${(stDev * 100).toFixed(1)}% of R-peak baseline amplitude`,
+      clinicalSignificance:
+        Math.abs(stDev) > 0.10
           ? "Potential subendocardial ischemia or repolarization strain; warrants serial 12-lead correlation."
           : "Isoelectric ST-segment within normal physiological limits, indicating stable ventricular repolarization.",
-        recommendation: Math.abs(stDev) > 0.10 ? "Correlate with 12-lead ECG and serum cardiac troponins." : "Continue standard Lead-II telemetry monitoring.",
-      },
-      {
-        marker: "Heart Rate Variability (RMSSD & SDNN)",
-        finding: `RMSSD: ${rmssd.toFixed(1)} ms, SDNN: ${sdnn.toFixed(1)} ms`,
-        clinicalSignificance: rmssd < 20
+      recommendation:
+        Math.abs(stDev) > 0.10
+          ? "Correlate with 12-lead ECG and serum cardiac troponins."
+          : "Continue standard Lead-II telemetry monitoring.",
+    });
+  }
+  if (rmssd !== null && sdnn !== null) {
+    insights.push({
+      marker: "Heart Rate Variability (RMSSD & SDNN)",
+      finding: `RMSSD: ${rmssd.toFixed(1)} ms, SDNN: ${sdnn.toFixed(1)} ms`,
+      clinicalSignificance:
+        rmssd < 20
           ? "Suppressed parasympathetic vagal tone, indicating physiological stress or sympathetic activation."
           : "Healthy autonomic balance with adequate beat-to-beat variability.",
-        recommendation: "Maintain continuous HRV tracking during sleep and physical activity.",
-      },
-      {
-        marker: "Pulse Oximetry & Peripheral Perfusion (MAX30102)",
-        finding: `SpO₂: ${spo2.toFixed(1)}%, BPM: ${hr}`,
-        clinicalSignificance: spo2 >= 95 ? "Normal arterial oxygen saturation and peripheral capillary refill." : "Hypoxemic index requiring airway and respiratory evaluation.",
-        recommendation: spo2 < 95 ? "Assess supplemental oxygen and sensor placement." : "Maintain continuous optical photoplethysmography.",
-      },
-      {
-        marker: "QRS Complex Conduction",
-        finding: `${qrsDur.toFixed(0)} ms duration`,
-        clinicalSignificance: qrsDur > 120 ? "Wide QRS suggestive of intraventricular conduction delay or bundle branch block." : "Narrow QRS complex indicating rapid, synchronized His-Purkinje ventricular activation.",
-        recommendation: qrsDur > 120 ? "Evaluate for bundle branch block on 12-lead ECG." : "Routine telemetry observation.",
-      },
-    ],
+      recommendation: "Maintain continuous HRV tracking during sleep and physical activity.",
+    });
+  }
+  if (spo2 !== null) {
+    insights.push({
+      marker: "Pulse Oximetry & Peripheral Perfusion (MAX30102)",
+      finding: `SpO₂: ${spo2.toFixed(1)}%${hr !== null ? `, BPM: ${Math.round(hr)}` : ""}`,
+      clinicalSignificance:
+        spo2 >= 95
+          ? "Normal arterial oxygen saturation and peripheral capillary refill."
+          : "Hypoxemic index requiring airway and respiratory evaluation.",
+      recommendation:
+        spo2 < 95 ? "Assess supplemental oxygen and sensor placement." : "Maintain continuous optical photoplethysmography.",
+    });
+  }
+  if (qrsDur !== null) {
+    insights.push({
+      marker: "QRS Complex Conduction",
+      finding: `${qrsDur.toFixed(0)} ms duration`,
+      clinicalSignificance:
+        qrsDur > 120
+          ? "Wide QRS suggestive of intraventricular conduction delay or bundle branch block."
+          : "Narrow QRS complex indicating rapid, synchronized His-Purkinje ventricular activation.",
+      recommendation:
+        qrsDur > 120 ? "Evaluate for bundle branch block on 12-lead ECG." : "Routine telemetry observation.",
+    });
+  }
+
+  return {
+    summary:
+      `Local biomedical telemetry synthesis for ${payload.patient?.name || "Patient"}` +
+      `${hr !== null ? ` — Heart rate: ${Math.round(hr)} BPM` : ""}` +
+      `${spo2 !== null ? `, SpO₂: ${spo2.toFixed(1)}%` : ""}` +
+      `${temp !== null ? `, Temp: ${temp.toFixed(1)}°C` : ""}. ` +
+      `${dlDiag}${dlConf !== null ? ` (${dlConf}% confidence)` : ""}.` +
+      `${qrsDur !== null ? ` QRS ${qrsDur.toFixed(0)} ms.` : ""}` +
+      `${rmssd !== null ? ` RMSSD ${rmssd.toFixed(1)} ms.` : ""}`,
+    urgency,
+    urgencyReason,
+    hemodynamicStatus: { rhythm, perfusion, autonomicTone },
+    pathologyInsights: insights,
     differentialDiagnoses: [
       {
         condition: dlDiag,
-        likelihood: "High",
-        rationale: `Supported by 1D-CNN / SE-ResNet telemetry classification at ${dlConf}% confidence and real-time morphological analysis.`,
-      },
-      {
-        condition: "Physiological Autonomic Modulation",
-        likelihood: "Moderate",
-        rationale: `Consistent with recorded RMSSD (${rmssd.toFixed(1)} ms) and motion sensor activity.`,
+        likelihood: dlConf !== null && Number(dlConf) >= 70 ? "High" : "Moderate",
+        rationale: `Evaluated from live hardware telemetry${dlConf !== null ? ` (${dlConf}% confidence)` : ""}.`,
       },
     ],
     questionsForPhysician: [
-      `Are the observed resting heart rate (${hr} BPM) and SpO₂ (${spo2.toFixed(1)}%) in agreement with the current therapeutic regimen?`,
-      `Should serial 12-lead ECG be ordered to confirm the Lead-II rhythm strip classification (${dlDiag})?`,
-      "Would 24-hour ambulatory Holter monitoring provide additional resolution for transient nocturnal events?",
+      `Are the observed readings (${hr !== null ? `${Math.round(hr)} BPM` : "HR pending"}${spo2 !== null ? `, SpO₂ ${spo2.toFixed(1)}%` : ""}) in agreement with the current therapeutic regimen?`,
+      `Should a clinical 12-lead ECG be ordered to confirm the Lead-II classification (${dlDiag})?`,
     ],
     emergencyRedFlags: [
       "Acute, crushing substernal chest pain radiating to left jaw or arm",
@@ -280,30 +379,30 @@ export function generateLocalSynthesisFallback(
       "Drop in pulse oximeter saturation below 90% at rest",
     ],
     timestamp: new Date().toLocaleTimeString(),
-    modelUsed: DEFAULT_MODEL,
+    modelUsed: "local-clinical-engine",
   };
 }
 
-export function generateLocalVisionFallback(clinicalContext?: string): EcgVisionResult {
+export function generateLocalVisionFallback(): EcgVisionResult {
   return {
-    rhythmClassification: "Normal Sinus Rhythm (Telemetry Lead-II Strip)",
-    estimatedRateBpm: "72",
-    pWaveMorphology: "Normal upright P-waves preceding each QRS complex in Lead-II",
-    prIntervalMs: "160 ms (Normal AV conduction)",
-    qrsDurationMs: "88 ms (Narrow complex, synchronous depolarization)",
-    qrsMorphology: "Sharp R-wave with normal intrinsicoid deflection",
-    stSegmentAnalysis: "Isoelectric ST-segment with no diagnostic elevation or planar depression",
-    tWaveMorphology: "Concordant upright T-waves with normal ventricular repolarization",
+    rhythmClassification: "Cloud Vision Unavailable",
+    estimatedRateBpm: "Not evaluated (offline)",
+    pWaveMorphology: "Visual waveform inspection requires an active Gemini API key in Settings.",
+    prIntervalMs: "Not measured from static image",
+    qrsDurationMs: "Not measured from static image",
+    qrsMorphology: "Use the live on-device SE-ResNet / ONNX Risk Panel for quantitative ECG inference.",
+    stSegmentAnalysis: "Not evaluated from image offline",
+    tWaveMorphology: "Not evaluated from image offline",
     arrhythmiaDetected: false,
-    arrhythmiaDetails: "No ectopy, flutter waves, or ventricular irregularity identified",
-    imageQualityScore: "Diagnostic Grade (bSQI > 0.90)",
-    clinicalImpression: "Lead-II rhythm strip demonstrates stable sinus rhythm with physiological repolarization dynamics.",
+    arrhythmiaDetails: "Configure a valid Gemini API key in Settings to run visual strip analysis.",
+    imageQualityScore: "Local Preview Only",
+    clinicalImpression:
+      "Google Gemini Vision could not be reached. No synthetic rhythm findings were generated; use the local ONNX / Backend Risk Panel or configure a valid Gemini API key in Settings.",
     physicianRecommendations: [
-      "Correlate rhythm strip findings with active patient clinical status.",
-      "Maintain continuous Lead-II baseline monitoring.",
-      "Review automated morphological trends on subsequent clinical rounds.",
+      "Add an active Gemini API key in Settings -> Google Gemini API Configuration.",
+      "Review real-time Lead-II quantitative probabilities in the Heart Disease Risk Estimation panel.",
     ],
-    modelUsed: DEFAULT_MODEL,
+    modelUsed: "offline-unavailable",
   };
 }
 
@@ -327,7 +426,16 @@ export function generateLocalChatFallback(userMessage: string, telemetryContext:
 export async function generateClinicalSynthesis(
   payload: TelemetryContextPayload,
 ): Promise<ClinicalSynthesisResult> {
-  const client = createClient();
+  if (!hasGeminiApiKey()) {
+    return generateLocalSynthesisFallback(payload);
+  }
+
+  let client: Awaited<ReturnType<typeof createClient>>;
+  try {
+    client = await createClient();
+  } catch {
+    return generateLocalSynthesisFallback(payload);
+  }
 
   const systemInstruction = `You are an expert Cardiac Electrophysiologist, Clinical Telemetry Specialist, and Emergency Medicine Consultant evaluating real-time patient physiological signals collected from physical biomedical sensors (AD8232 ECG Lead-II, MAX30102 PPG SpO2/BPM, LM35 temperature, BMI323 motion) connected via ESP32.
 
@@ -386,7 +494,7 @@ Active Telemetry Measurements:
 - Patient State: ${payload.ecgFeatures.subjectState} (Motion: ${payload.vitals.motionMagnitude != null ? `${payload.vitals.motionMagnitude.toFixed(2)} g` : "--"})
 
 ECG Morphological & HRV Telemetry:
-- Sampling Frequency: ${payload.ecgFeatures.samplingHz ?? 100} Hz (Lead-II)
+- Sampling Frequency: ${payload.ecgFeatures.samplingHz != null ? `${payload.ecgFeatures.samplingHz} Hz` : "Unknown"} (Lead-II)
 - Detected QRS Beats: ${payload.ecgFeatures.beatCount}
 - QRS Duration: ${payload.ecgFeatures.qrsDuration != null ? `${payload.ecgFeatures.qrsDuration.toFixed(1)} ms` : "--"} (Normal: 80-120 ms)
 - QRS Amplitude: ${payload.ecgFeatures.qrsAmplitude != null ? `${payload.ecgFeatures.qrsAmplitude.toFixed(0)} counts` : "--"}
@@ -423,15 +531,19 @@ Generate the complete JSON clinical telemetry synthesis now.`;
   const candidateModels = [DEFAULT_MODEL, ...CANDIDATE_MODELS.filter((m) => m !== DEFAULT_MODEL)];
   for (const model of candidateModels) {
     try {
-      const response = await client.models.generateContent({
-        model,
-        contents: prompt,
-        config: {
-          systemInstruction,
-          responseMimeType: "application/json",
-          temperature: 0.2,
-        },
-      });
+      const response = await withPromiseTimeout(
+        client.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            systemInstruction,
+            responseMimeType: "application/json",
+            temperature: 0.2,
+          },
+        }),
+        GEMINI_TIMEOUT_MS,
+        `Gemini synthesis (${model})`,
+      );
       if (response.text?.trim()) {
         responseText = response.text.trim();
         modelUsed = model;
@@ -439,6 +551,7 @@ Generate the complete JSON clinical telemetry synthesis now.`;
       }
     } catch (err: any) {
       console.warn(`Model ${model} failed, trying candidate fallback:`, cleanErrorMessage(err));
+      if (isDeterministicAuthError(err)) break;
     }
   }
 
@@ -453,15 +566,28 @@ Generate the complete JSON clinical telemetry synthesis now.`;
   } catch {
     const match = responseText.match(/\{[\s\S]*\}/);
     if (match) {
-      parsed = JSON.parse(match[0]);
+      try {
+        parsed = JSON.parse(match[0]);
+      } catch {
+        return generateLocalSynthesisFallback(payload);
+      }
     } else {
       return generateLocalSynthesisFallback(payload);
     }
   }
 
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return generateLocalSynthesisFallback(payload);
+  }
+
+  const normalizedUrgency =
+    typeof parsed.urgency === "string" && VALID_URGENCIES.has(parsed.urgency.toUpperCase())
+      ? (parsed.urgency.toUpperCase() as ClinicalSynthesisResult["urgency"])
+      : "ROUTINE";
+
   return {
     summary: parsed.summary || "Clinical telemetry analysis completed.",
-    urgency: parsed.urgency || "ROUTINE",
+    urgency: normalizedUrgency,
     urgencyReason: parsed.urgencyReason || "Vitals within monitored parameters.",
     hemodynamicStatus: {
       rhythm: parsed.hemodynamicStatus?.rhythm || "Sinus Rhythm",
@@ -486,7 +612,16 @@ export async function analyzeEcgWaveformVision(
   mimeType: string = "image/png",
   clinicalContext?: string,
 ): Promise<EcgVisionResult> {
-  const client = createClient();
+  if (!hasGeminiApiKey()) {
+    return generateLocalVisionFallback();
+  }
+
+  let client: Awaited<ReturnType<typeof createClient>>;
+  try {
+    client = await createClient();
+  } catch {
+    return generateLocalVisionFallback();
+  }
   const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z]+;base64,/, "");
 
   const systemInstruction = `You are a world-class diagnostic Electrocardiogram (ECG) interpreter and Cardiologist.
@@ -559,7 +694,7 @@ Respond strictly with a VALID JSON object adhering to this schema:
   }
 
   if (!responseText) {
-    return generateLocalVisionFallback(clinicalContext);
+    return generateLocalVisionFallback();
   }
 
   let parsed: any;
@@ -568,9 +703,13 @@ Respond strictly with a VALID JSON object adhering to this schema:
   } catch {
     const match = responseText.match(/\{[\s\S]*\}/);
     if (match) {
-      parsed = JSON.parse(match[0]);
+      try {
+        parsed = JSON.parse(match[0]);
+      } catch {
+        return generateLocalVisionFallback();
+      }
     } else {
-      return generateLocalVisionFallback(clinicalContext);
+      return generateLocalVisionFallback();
     }
   }
 
@@ -599,7 +738,16 @@ export async function sendCopilotChatMessage(
   userMessage: string,
   telemetryContext: string,
 ): Promise<string> {
-  const client = createClient();
+  if (!hasGeminiApiKey()) {
+    return generateLocalChatFallback(userMessage, telemetryContext);
+  }
+
+  let client: Awaited<ReturnType<typeof createClient>>;
+  try {
+    client = await createClient();
+  } catch {
+    return generateLocalChatFallback(userMessage, telemetryContext);
+  }
 
   const systemInstruction = `You are the Gemini Cardiology Copilot for "Ear to Heart" — an advanced biomedical monitoring platform streaming real-time hardware signals (AD8232 ECG Lead-II, MAX30102 PPG, LM35 temperature, BMI323 motion sensor) from an ESP32.
 
@@ -615,33 +763,48 @@ Active Patient Telemetry:
 ${telemetryContext}`;
 
   const contents: any[] = [];
-  for (const msg of history.slice(-6)) {
+  const trimmedHistory = history.slice(-6);
+  // Strip leading model turns (Gemini expects history to start with a user turn)
+  let startIdx = 0;
+  while (startIdx < trimmedHistory.length && trimmedHistory[startIdx]?.role !== "user") {
+    startIdx++;
+  }
+  for (let i = startIdx; i < trimmedHistory.length; i++) {
+    const msg = trimmedHistory[i]!;
     contents.push({
       role: msg.role === "user" ? "user" : "model",
       parts: [{ text: msg.text }],
     });
   }
-  contents.push({
-    role: "user",
-    parts: [{ text: userMessage }],
-  });
+  const lastTurn = contents[contents.length - 1];
+  if (!(lastTurn?.role === "user" && lastTurn?.parts?.[0]?.text === userMessage)) {
+    contents.push({
+      role: "user",
+      parts: [{ text: userMessage }],
+    });
+  }
 
   const candidateModels = [DEFAULT_MODEL, ...CANDIDATE_MODELS.filter((m) => m !== DEFAULT_MODEL)];
   for (const model of candidateModels) {
     try {
-      const response = await client.models.generateContent({
-        model,
-        contents,
-        config: {
-          systemInstruction,
-          temperature: 0.3,
-        },
-      });
+      const response = await withPromiseTimeout(
+        client.models.generateContent({
+          model,
+          contents,
+          config: {
+            systemInstruction,
+            temperature: 0.3,
+          },
+        }),
+        GEMINI_TIMEOUT_MS,
+        `Gemini chat (${model})`,
+      );
       if (response.text?.trim()) {
         return response.text.trim();
       }
     } catch (err: any) {
       console.warn(`Chat model ${model} unavailable:`, cleanErrorMessage(err));
+      if (isDeterministicAuthError(err)) break;
     }
   }
 

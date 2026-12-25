@@ -27,6 +27,7 @@ interface Step2ContactProps {
   onEmergencyChange: (patch: Partial<EmergencyContactData>) => void;
   onNext: () => void;
   onBack: () => void;
+  hideNavButtons?: boolean;
 }
 
 interface Step2Errors {
@@ -44,6 +45,7 @@ export function Step2Contact({
   onEmergencyChange,
   onNext,
   onBack,
+  hideNavButtons = false,
 }: Step2ContactProps) {
   const [errors, setErrors] = useState<Step2Errors>({});
 
@@ -81,12 +83,12 @@ export function Step2Contact({
     <div className="space-y-6">
       {/* ── SECTION 1: Patient Primary Contact ──────────────────────────────── */}
       <div className="space-y-4">
-        <div className="border-b border-slate-100 dark:border-slate-800 pb-2">
-          <h3 className="text-sm font-bold text-[#142033] dark:text-white flex items-center gap-2">
-            <Phone className="h-4 w-4 text-[#FF6B00]" />
+        <div className="border-b border-border pb-2">
+          <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+            <Phone className="h-4 w-4 text-primary" />
             <span>Primary Contact Details</span>
           </h3>
-          <p className="text-xs text-[#667085] dark:text-slate-400">
+          <p className="text-xs text-muted-foreground">
             How clinical staff and automated telemetry alerts communicate with you.
           </p>
         </div>
@@ -97,17 +99,17 @@ export function Step2Contact({
             <div className="flex items-center justify-between">
               <label
                 htmlFor="field-email"
-                className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+                className="block text-xs font-semibold text-foreground"
               >
-                Email Address <span className="text-rose-500">*</span>
+                Email Address <span className="text-status-critical">*</span>
               </label>
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-status-ok bg-status-ok-bg border border-status-ok-border px-2 py-0.5 rounded-full">
                 <CheckCircle2 className="h-3 w-3" />
                 <span>Verified Account Email</span>
               </span>
             </div>
             <div className="relative flex items-center">
-              <div className="absolute left-3.5 flex items-center pointer-events-none text-[#667085]">
+              <div className="absolute left-3.5 flex items-center pointer-events-none text-muted-foreground">
                 <Mail className="h-4 w-4" />
               </div>
               <input
@@ -115,10 +117,10 @@ export function Step2Contact({
                 type="email"
                 value={contactData.email || ""}
                 readOnly
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/60 py-2.5 pl-10 pr-4 text-sm text-[#142033] dark:text-slate-200 cursor-not-allowed"
+                className="w-full rounded-xl border border-border bg-muted py-2.5 pl-10 pr-4 text-sm text-foreground cursor-not-allowed opacity-85"
               />
             </div>
-            <p className="text-[11px] text-[#667085] dark:text-slate-400">
+            <p className="text-[11px] text-muted-foreground">
               Authentication email is linked to your account. To change this, use the security verification settings.
             </p>
           </div>
@@ -127,15 +129,15 @@ export function Step2Contact({
           <div className="space-y-1.5">
             <label
               htmlFor="field-mobile"
-              className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+              className="block text-xs font-semibold text-foreground"
             >
-              Mobile Number <span className="text-rose-500">*</span>
+              Mobile Number <span className="text-status-critical">*</span>
             </label>
             <div className="flex gap-2">
               <select
                 value={contactData.countryCode || "+91"}
                 onChange={(e) => onContactChange({ countryCode: e.target.value })}
-                className="rounded-xl border border-[#D9E1EA] dark:border-slate-700 bg-[#F7F9FC] dark:bg-[#1A2639]/90 px-2.5 py-2.5 text-xs font-semibold text-[#142033] dark:text-slate-100 focus:outline-none focus:border-[#FF6B00]"
+                className="rounded-xl border border-input-border bg-input-bg px-2.5 py-2.5 text-xs font-semibold text-foreground focus:outline-none focus:border-input-focus"
               >
                 <option value="+91">+91 (IN)</option>
                 <option value="+1">+1 (US)</option>
@@ -155,27 +157,27 @@ export function Step2Contact({
                 placeholder="e.g. 9876543210"
                 className={`flex-1 rounded-xl border ${
                   errors.mobileNumber
-                    ? "border-rose-500 ring-2 ring-rose-500/20"
-                    : "border-[#D9E1EA] dark:border-slate-700/80 focus:border-[#FF6B00] focus:ring-2 focus:ring-[#FF6B00]/20"
-                } bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 px-3.5 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none transition-all`}
+                    ? "border-destructive ring-2 ring-destructive/20"
+                    : "border-input-border focus:border-input-focus focus:ring-2 focus:ring-ring/20"
+                } bg-input-bg py-2.5 px-3.5 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none transition-all`}
               />
             </div>
-            {errors.mobileNumber && <p className="text-[11px] text-rose-500">{errors.mobileNumber}</p>}
+            {errors.mobileNumber && <p className="text-[11px] text-status-critical">{errors.mobileNumber}</p>}
           </div>
 
           {/* Alternate Contact Number */}
           <div className="space-y-1.5">
             <label
               htmlFor="field-altMobile"
-              className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+              className="block text-xs font-semibold text-foreground"
             >
-              Alternate Number <span className="text-[#667085] font-normal">(Optional)</span>
+              Alternate Number <span className="text-muted-foreground font-normal">(Optional)</span>
             </label>
             <div className="flex gap-2">
               <select
                 value={contactData.alternateCountryCode || "+91"}
                 onChange={(e) => onContactChange({ alternateCountryCode: e.target.value })}
-                className="rounded-xl border border-[#D9E1EA] dark:border-slate-700 bg-[#F7F9FC] dark:bg-[#1A2639]/90 px-2.5 py-2.5 text-xs font-semibold text-[#142033] dark:text-slate-100 focus:outline-none"
+                className="rounded-xl border border-input-border bg-input-bg px-2.5 py-2.5 text-xs font-semibold text-foreground focus:outline-none focus:border-input-focus"
               >
                 <option value="+91">+91 (IN)</option>
                 <option value="+1">+1 (US)</option>
@@ -187,7 +189,7 @@ export function Step2Contact({
                 value={contactData.alternateNumber || ""}
                 onChange={(e) => onContactChange({ alternateNumber: e.target.value })}
                 placeholder="Enter alternate number"
-                className="flex-1 rounded-xl border border-[#D9E1EA] dark:border-slate-700/80 bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 px-3.5 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none"
+                className="flex-1 rounded-xl border border-input-border bg-input-bg py-2.5 px-3.5 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none focus:border-input-focus focus:ring-2 focus:ring-ring/20"
               />
             </div>
           </div>
@@ -196,12 +198,12 @@ export function Step2Contact({
 
       {/* ── SECTION 2: Residential Address ─────────────────────────────────── */}
       <div className="space-y-4 pt-2">
-        <div className="border-b border-slate-100 dark:border-slate-800 pb-2">
-          <h3 className="text-sm font-bold text-[#142033] dark:text-white flex items-center gap-2">
-            <MapPin className="h-4 w-4 text-[#FF6B00]" />
+        <div className="border-b border-border pb-2">
+          <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+            <MapPin className="h-4 w-4 text-primary" />
             <span>Residential Address</span>
           </h3>
-          <p className="text-xs text-[#667085] dark:text-slate-400">
+          <p className="text-xs text-muted-foreground">
             For rapid dispatch of emergency cardiac medical personnel if required.
           </p>
         </div>
@@ -211,7 +213,7 @@ export function Step2Contact({
           <div className="space-y-1.5">
             <label
               htmlFor="field-city"
-              className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+              className="block text-xs font-semibold text-foreground"
             >
               City
             </label>
@@ -221,7 +223,7 @@ export function Step2Contact({
               value={contactData.city || ""}
               onChange={(e) => onContactChange({ city: e.target.value })}
               placeholder="e.g. Bhubaneswar"
-              className="w-full rounded-xl border border-[#D9E1EA] dark:border-slate-700/80 bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 px-3.5 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none"
+              className="w-full rounded-xl border border-input-border bg-input-bg py-2.5 px-3.5 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none focus:border-input-focus focus:ring-2 focus:ring-ring/20"
             />
           </div>
 
@@ -254,7 +256,7 @@ export function Step2Contact({
           <div className="sm:col-span-2 space-y-1.5">
             <label
               htmlFor="field-address"
-              className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+              className="block text-xs font-semibold text-foreground"
             >
               Address Line
             </label>
@@ -264,7 +266,7 @@ export function Step2Contact({
               value={contactData.address || ""}
               onChange={(e) => onContactChange({ address: e.target.value })}
               placeholder="Street address, building, apartment (optional)"
-              className="w-full rounded-xl border border-[#D9E1EA] dark:border-slate-700/80 bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 px-3.5 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none"
+              className="w-full rounded-xl border border-input-border bg-input-bg py-2.5 px-3.5 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none focus:border-input-focus focus:ring-2 focus:ring-ring/20"
             />
           </div>
 
@@ -272,7 +274,7 @@ export function Step2Contact({
           <div className="space-y-1.5">
             <label
               htmlFor="field-postalCode"
-              className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+              className="block text-xs font-semibold text-foreground"
             >
               Postal / PIN Code
             </label>
@@ -282,7 +284,7 @@ export function Step2Contact({
               value={contactData.postalCode || ""}
               onChange={(e) => onContactChange({ postalCode: e.target.value })}
               placeholder="e.g. 751024"
-              className="w-full rounded-xl border border-[#D9E1EA] dark:border-slate-700/80 bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 px-3.5 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none"
+              className="w-full rounded-xl border border-input-border bg-input-bg py-2.5 px-3.5 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none focus:border-input-focus focus:ring-2 focus:ring-ring/20"
             />
           </div>
         </div>
@@ -290,12 +292,12 @@ export function Step2Contact({
 
       {/* ── SECTION 3: Emergency Contact ───────────────────────────────────── */}
       <div className="space-y-4 pt-2">
-        <div className="border-b border-slate-100 dark:border-slate-800 pb-2">
-          <h3 className="text-sm font-bold text-[#142033] dark:text-white flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-rose-500" />
+        <div className="border-b border-border pb-2">
+          <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-status-critical" />
             <span>Designated Emergency Contact</span>
           </h3>
-          <p className="text-xs text-[#667085] dark:text-slate-400">
+          <p className="text-xs text-muted-foreground">
             A trusted family member or proxy who can act on your behalf during acute events.
           </p>
         </div>
@@ -305,9 +307,9 @@ export function Step2Contact({
           <div className="space-y-1.5">
             <label
               htmlFor="field-emergencyName"
-              className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+              className="block text-xs font-semibold text-foreground"
             >
-              Contact Person Full Name <span className="text-rose-500">*</span>
+              Contact Person Full Name <span className="text-status-critical">*</span>
             </label>
             <input
               id="field-emergencyName"
@@ -320,11 +322,11 @@ export function Step2Contact({
               placeholder="e.g. Linda Chen"
               className={`w-full rounded-xl border ${
                 errors.contactName
-                  ? "border-rose-500 ring-2 ring-rose-500/20"
-                  : "border-[#D9E1EA] dark:border-slate-700/80 focus:border-[#FF6B00] focus:ring-2 focus:ring-[#FF6B00]/20"
-              } bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 px-3.5 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none transition-all`}
+                  ? "border-destructive ring-2 ring-destructive/20"
+                  : "border-input-border focus:border-input-focus focus:ring-2 focus:ring-ring/20"
+              } bg-input-bg py-2.5 px-3.5 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none transition-all`}
             />
-            {errors.contactName && <p className="text-[11px] text-rose-500">{errors.contactName}</p>}
+            {errors.contactName && <p className="text-[11px] text-status-critical">{errors.contactName}</p>}
           </div>
 
           {/* Relationship */}
@@ -349,15 +351,15 @@ export function Step2Contact({
           <div className="space-y-1.5">
             <label
               htmlFor="field-emergencyPhone"
-              className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+              className="block text-xs font-semibold text-foreground"
             >
-              Mobile Number <span className="text-rose-500">*</span>
+              Mobile Number <span className="text-status-critical">*</span>
             </label>
             <div className="flex gap-2">
               <select
                 value={emergencyData.countryCode || "+91"}
                 onChange={(e) => onEmergencyChange({ countryCode: e.target.value })}
-                className="rounded-xl border border-[#D9E1EA] dark:border-slate-700 bg-[#F7F9FC] dark:bg-[#1A2639]/90 px-2 py-2 text-xs font-semibold text-[#142033] dark:text-slate-100 focus:outline-none"
+                className="rounded-xl border border-input-border bg-input-bg px-2 py-2 text-xs font-semibold text-foreground focus:outline-none focus:border-input-focus"
               >
                 <option value="+91">+91</option>
                 <option value="+1">+1</option>
@@ -374,19 +376,19 @@ export function Step2Contact({
                 placeholder="e.g. 9876543211"
                 className={`flex-1 rounded-xl border ${
                   errors.contactNumber
-                    ? "border-rose-500 ring-2 ring-rose-500/20"
-                    : "border-[#D9E1EA] dark:border-slate-700/80 focus:border-[#FF6B00] focus:ring-2 focus:ring-[#FF6B00]/20"
-                } bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 px-3.5 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none transition-all`}
+                    ? "border-destructive ring-2 ring-destructive/20"
+                    : "border-input-border focus:border-input-focus focus:ring-2 focus:ring-ring/20"
+                } bg-input-bg py-2.5 px-3.5 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none transition-all`}
               />
             </div>
             {errors.contactNumber && (
-              <p className="text-[11px] text-rose-500">{errors.contactNumber}</p>
+              <p className="text-[11px] text-status-critical">{errors.contactNumber}</p>
             )}
           </div>
         </div>
 
         {/* Emergency Consent Checkbox */}
-        <div className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/60 dark:bg-amber-950/20 p-3.5 space-y-2">
+        <div className="rounded-2xl border border-alert-warning-border bg-alert-warning-bg p-3.5 space-y-2">
           <label className="flex items-start gap-2.5 cursor-pointer select-none">
             <input
               type="checkbox"
@@ -395,17 +397,17 @@ export function Step2Contact({
                 onEmergencyChange({ consentGranted: e.target.checked });
                 if (errors.consent) setErrors((prev) => ({ ...prev, consent: "" }));
               }}
-              className="mt-0.5 h-4 w-4 rounded border-amber-300 text-[#FF6B00] focus:ring-[#FF6B00] accent-[#FF6B00]"
+              className="mt-0.5 h-4 w-4 rounded border-alert-warning-border text-primary focus:ring-ring accent-primary"
             />
-            <div className="text-xs text-[#142033] dark:text-slate-200 leading-relaxed">
+            <div className="text-xs text-foreground leading-relaxed">
               <span className="font-semibold block">Emergency Contact Notification Consent</span>
-              <span className="text-[#667085] dark:text-slate-400">
+              <span className="text-muted-foreground">
                 I hereby authorize HEART Health Hub to reach out to this designated emergency contact only in the event of severe biometric abnormalities (e.g., ventricular tachycardia, sustained asystole, or cardiac distress) where the patient is unresponsive.
               </span>
             </div>
           </label>
           {errors.consent && (
-            <p className="text-[11px] font-semibold text-rose-600 pl-6">{errors.consent}</p>
+            <p className="text-[11px] font-semibold text-status-critical pl-6">{errors.consent}</p>
           )}
         </div>
       </div>
@@ -442,25 +444,27 @@ export function Step2Contact({
       </div>
 
       {/* Navigation Buttons */}
-      <div className="pt-4 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-5 py-2.5 text-sm font-semibold text-[#142033] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          <span>Back</span>
-        </button>
+      {!hideNavButtons && (
+        <div className="pt-4 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-2 rounded-xl border border-border bg-secondary hover:bg-secondary-hover px-5 py-2.5 text-sm font-semibold text-secondary-foreground transition-colors"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={validateAndProceed}
-          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#FF8A00] px-6 py-2.5 text-sm font-semibold text-white shadow-md shadow-orange-500/20 hover:from-orange-600 hover:to-amber-600 hover:shadow-lg transition-all"
-        >
-          <span>Continue to Medical Info</span>
-          <ArrowRight className="h-4 w-4" />
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={validateAndProceed}
+            className="inline-flex items-center gap-2 rounded-xl bg-primary hover:bg-primary-hover px-6 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span>Continue to Medical Info</span>
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

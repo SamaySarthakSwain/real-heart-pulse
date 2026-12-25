@@ -3,7 +3,8 @@ import { buffers, useSensorStore } from "@/store/sensorStore";
 import { usePatientStore } from "@/store/patientStore";
 import { analyseRisk, type ConditionRisk } from "@/services/analysis/heartRisk";
 import { StatusPill, type PillTone } from "@/components/dashboard/StatusPill";
-import { runEdgeOfflineDiagnostics } from "@/services/analysis/edgeOfflineEngine";
+import { runEdgeOfflineDiagnostics, runEdgeOnnxDiagnostics } from "@/services/analysis/edgeOfflineEngine";
+import { getMlApiBaseUrl, fetchJsonWithTimeout, withPromiseTimeout } from "@/lib/apiConfig";
 
 const bandTone: Record<ConditionRisk["band"], PillTone> = {
   low: "ok",
@@ -25,72 +26,187 @@ function num(value: number | null, digits = 0, unit = "") {
 
 interface DLAnalysisResult {
   isOfflineFallback?: boolean;
+  status?: string;
   model_architecture?: string;
   primary_diagnosis: string;
-  confidence: number;
+  confidence?: number;
+  primary_confidence?: number;
   detailed_analysis: {
     class: string;
     description: string;
     probability: number;
     optimal_operating_threshold?: number;
+    mondrian_95_cutoff?: number;
     detected?: boolean;
   }[];
   sqi_assessment?: {
     overall_sqi: number;
     decision: string;
     message: string;
+    ppg_optical_ml?: {
+      abnormal_rate_prob: number;
+      irregular_pulse_rhythm_prob: number;
+      clean_optical_ppg_prob: number;
+    };
+  };
+  arrhythmia_scan?: {
+    status: string;
+    beats_analyzed?: number;
+    class_counts?: Record<string, number>;
+    ectopic_burden_pct?: number;
+    ventricular_pvc_detected?: boolean;
+    supraventricular_pac_detected?: boolean;
+  };
+  conformal_uncertainty?: {
+    confidence_guarantee: string;
+    certainty_level: string;
+    prediction_set_size: number;
+    clinical_advice: string;
   };
 }
 
 export function RiskPanel() {
   const connectionState = useSensorStore((s) => s.connectionState);
-  const ecgSamples = useSensorStore((s) => s.ecgSamples);
   const [tick, setTick] = useState(0);
   const [dlAnalysis, setDlAnalysis] = useState<DLAnalysisResult | null>(null);
 
   useEffect(() => {
-    const id = window.setInterval(async () => {
-      setTick((n) => n + 1);
+    let cancelled = false;
+    let inFlight = false;
+    let controller: AbortController | null = null;
+    let consecutiveFailures = 0;
+    let nextBackendRetryAt = 0;
 
-      const ecgValues = buffers.ecg.toArray();
-      if (ecgValues.length > 500) {
-        let padded = ecgValues.slice(-1000);
-        if (padded.length < 1000) {
-          padded = [...new Array(1000 - padded.length).fill(0), ...padded];
-        }
-
-        try {
-          const currentPatient = usePatientStore.getState().getCurrentPatient();
-          const liveSpo2 = useSensorStore.getState().spo2;
-
-          const res = await fetch("http://localhost:8000/predict/ecg", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              signals: [padded],
-              patient_id: currentPatient?.id || "PT-10492",
-              reported_spo2: liveSpo2 || 98.0,
-            }),
-          });
-          if (res.ok) {
-            const data = await res.json();
-            setDlAnalysis(data);
-            useSensorStore.getState().setAiDiagnosisResult(data);
-          } else {
-            // Client-side Edge Offline Fallback
-            const fallback = runEdgeOfflineDiagnostics(padded);
-            setDlAnalysis(fallback);
-            useSensorStore.getState().setAiDiagnosisResult(fallback);
-          }
-        } catch {
-          // Client-side Edge Offline Fallback if server unreachable
-          const fallback = runEdgeOfflineDiagnostics(padded);
+    const runFallback = async (rawWindow: number[], trueFs: number) => {
+      try {
+        const fallback = await withPromiseTimeout(
+          runEdgeOnnxDiagnostics(rawWindow, trueFs),
+          10000,
+          "Edge ONNX diagnostics",
+        );
+        if (!cancelled) {
           setDlAnalysis(fallback);
           useSensorStore.getState().setAiDiagnosisResult(fallback);
         }
+      } catch {
+        if (!cancelled) {
+          const syncFallback = runEdgeOfflineDiagnostics(rawWindow, trueFs);
+          setDlAnalysis(syncFallback);
+          useSensorStore.getState().setAiDiagnosisResult(syncFallback);
+        }
+      }
+    };
+
+    const id = window.setInterval(async () => {
+      setTick((n) => n + 1);
+      if (inFlight) return;
+
+      const sensorState = useSensorStore.getState();
+      if (sensorState.ecgLeadOff) {
+        if (!cancelled) {
+          setDlAnalysis((prev) => (prev === null ? prev : null));
+        }
+        return;
+      }
+      const ecgValues = buffers.ecg.toArray();
+      if (ecgValues.length <= 200) {
+        if (!cancelled) {
+          setDlAnalysis((prev) => (prev === null ? prev : null));
+        }
+        return;
+      }
+
+      inFlight = true;
+      controller = new AbortController();
+      const trueFs = sensorState.ecgSampleRate > 5 ? sensorState.ecgSampleRate : 100;
+      const winLen = Math.min(ecgValues.length, Math.max(500, Math.round(trueFs * 10)));
+      const rawWindow = ecgValues.slice(-winLen);
+      const ppgValues = buffers.ppgIR
+        .toArray()
+        .slice(-Math.min(2000, Math.round(Math.max(100, sensorState.ppgSampleRate || 100) * 10)));
+      const currentPatient = usePatientStore.getState().getCurrentPatient();
+      const liveSpo2 = sensorState.spo2;
+      const patientMeta = currentPatient
+        ? {
+            age: currentPatient.profileData?.age ?? currentPatient.age,
+            sex: currentPatient.profileData?.gender ?? currentPatient.gender,
+            height: currentPatient.profileData?.heightCm,
+            weight: currentPatient.profileData?.weightKg,
+          }
+        : undefined;
+
+      try {
+        if (Date.now() < nextBackendRetryAt) {
+          await runFallback(rawWindow, trueFs);
+          return;
+        }
+
+        const resp = await fetchJsonWithTimeout<Record<string, any>>(
+          `${getMlApiBaseUrl()}/predict/ecg`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            timeoutMs: 6000,
+            body: JSON.stringify({
+              signals: [rawWindow],
+              ppg_signal: ppgValues.length >= 100 ? ppgValues : undefined,
+              sampling_hz: trueFs,
+              patient_metadata: patientMeta,
+              patient_id: currentPatient?.id || "PT-10492",
+              reported_spo2: liveSpo2 ?? undefined,
+            }),
+          },
+        );
+        if (cancelled) return;
+        if (resp.ok && resp.data) {
+          consecutiveFailures = 0;
+          nextBackendRetryAt = 0;
+          const raw = resp.data;
+          const conf = typeof raw["confidence"] === "number" ? raw["confidence"] : undefined;
+          const pConf = typeof raw["primary_confidence"] === "number" ? raw["primary_confidence"] : undefined;
+          const msg = typeof raw["message"] === "string" ? raw["message"] : undefined;
+          const normalized: DLAnalysisResult = {
+            ...(raw as DLAnalysisResult),
+            confidence: conf ?? pConf ?? 0,
+            primary_confidence: pConf ?? conf ?? 0,
+          };
+          if (normalized.status === "SIGNAL_QUALITY_REJECTED") {
+            setDlAnalysis({
+              ...normalized,
+              primary_diagnosis: msg || "Signal Quality Rejected (Noisy / Leads Detached)",
+              confidence: 0,
+              primary_confidence: 0,
+              detailed_analysis: [],
+            });
+            useSensorStore.getState().setAiDiagnosisResult(normalized);
+            return;
+          }
+          if (normalized.detailed_analysis?.length) {
+            setDlAnalysis(normalized);
+            useSensorStore.getState().setAiDiagnosisResult(normalized);
+            return;
+          }
+        }
+        consecutiveFailures += 1;
+        nextBackendRetryAt = Date.now() + Math.min(60_000, 10_000 * consecutiveFailures);
+        await runFallback(rawWindow, trueFs);
+      } catch {
+        consecutiveFailures += 1;
+        nextBackendRetryAt = Date.now() + Math.min(60_000, 10_000 * consecutiveFailures);
+        if (!cancelled) {
+          await runFallback(rawWindow, trueFs);
+        }
+      } finally {
+        controller = null;
+        inFlight = false;
       }
     }, 2000);
-    return () => window.clearInterval(id);
+    return () => {
+      cancelled = true;
+      controller?.abort();
+      window.clearInterval(id);
+    };
   }, []);
 
   const analysis = useMemo(
@@ -103,8 +219,8 @@ export function RiskPanel() {
         temperatureValues: buffers.temperature.toArray(),
         motionValues: buffers.motion.toArray(),
       }),
-    // Recomputed on the timer and whenever new ECG samples land.
-    [tick, ecgSamples],
+    // Recomputed on the 2s timer only (never per-packet) to avoid main-thread freezes.
+    [tick],
   );
 
   const { ecg } = analysis;
@@ -146,23 +262,50 @@ export function RiskPanel() {
                   <span
                     className={`text-[10px] px-2 py-0.5 rounded font-mono font-semibold ${
                       dlAnalysis.isOfflineFallback
-                        ? "bg-amber-500/20 text-amber-400 border border-amber-500/30"
-                        : "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                        ? "bg-status-warn-bg text-status-warn border border-status-warn-border"
+                        : "bg-status-ok-bg text-status-ok border border-status-ok-border"
                     }`}
                   >
                     {dlAnalysis.isOfflineFallback ? "OFFLINE EDGE" : "SOTA CONNECTED"}
                   </span>
                 </div>
 
-                <div className="mb-6 flex items-center justify-between bg-background rounded-lg p-3 border border-border">
-                  <span className="font-semibold text-lg">{dlAnalysis.primary_diagnosis}</span>
-                  <StatusPill tone="ok">
-                    CONFIDENCE {(dlAnalysis.confidence * 100).toFixed(1)}%
+                <div className="mb-4 flex items-center justify-between gap-2 bg-background rounded-lg p-3 border border-border">
+                  <span className="font-semibold text-base sm:text-lg">{dlAnalysis.primary_diagnosis}</span>
+                  <StatusPill
+                    tone={
+                      dlAnalysis.status === "SIGNAL_QUALITY_REJECTED" ||
+                      dlAnalysis.sqi_assessment?.decision === "SIGNAL_QUALITY_REJECTED"
+                        ? "error"
+                        : "ok"
+                    }
+                  >
+                    CONFIDENCE {(((dlAnalysis.confidence ?? dlAnalysis.primary_confidence ?? 0) * 100)).toFixed(1)}%
                   </StatusPill>
                 </div>
 
+                {(dlAnalysis.conformal_uncertainty || dlAnalysis.arrhythmia_scan?.status === "ANALYSIS_COMPLETE" || dlAnalysis.sqi_assessment?.ppg_optical_ml) && (
+                  <div className="mb-4 flex flex-wrap gap-2 text-[11px] font-mono">
+                    {dlAnalysis.conformal_uncertainty && (
+                      <span className="px-2 py-0.5 rounded bg-background border border-border">
+                        95% Conformal: {dlAnalysis.conformal_uncertainty.certainty_level}
+                      </span>
+                    )}
+                    {dlAnalysis.arrhythmia_scan?.status === "ANALYSIS_COMPLETE" && (
+                      <span className="px-2 py-0.5 rounded bg-background border border-border">
+                        Beats: N={dlAnalysis.arrhythmia_scan.class_counts?.["Normal"] ?? 0} · PAC={dlAnalysis.arrhythmia_scan.class_counts?.["Supraventricular_PAC"] ?? 0} · PVC={dlAnalysis.arrhythmia_scan.class_counts?.["Ventricular_PVC"] ?? 0}
+                      </span>
+                    )}
+                    {dlAnalysis.sqi_assessment?.ppg_optical_ml && (
+                      <span className="px-2 py-0.5 rounded bg-background border border-border">
+                        Optical PPG Irreg: {(dlAnalysis.sqi_assessment.ppg_optical_ml.irregular_pulse_rhythm_prob * 100).toFixed(0)}%
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 <ul className="space-y-3">
-                  {dlAnalysis.detailed_analysis
+                  {[...dlAnalysis.detailed_analysis]
                     .sort((a, b) => b.probability - a.probability)
                     .map((c) => {
                       const th = c.optimal_operating_threshold ?? 0.5;
@@ -186,8 +329,8 @@ export function RiskPanel() {
                               <span
                                 className={`text-[10px] px-1.5 py-0.5 rounded font-mono font-bold ${
                                   isPositive && c.class !== "NORM"
-                                    ? "bg-destructive/20 text-destructive border border-destructive/30"
-                                    : "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                                    ? "bg-status-critical-bg text-status-critical border border-status-critical-border"
+                                    : "bg-status-ok-bg text-status-ok border border-status-ok-border"
                                 }`}
                               >
                                 {isPositive && c.class !== "NORM" ? "DETECTED" : "NORMAL"}
@@ -285,7 +428,11 @@ export function RiskPanel() {
             ["Motion (|a|)", num(analysis.motion.mean, 2, " g")],
             [
               "Subject state",
-              analysis.motion.count === 0 ? "--" : analysis.restingLikely ? "AT REST" : "MOVING",
+              analysis.restingLikely === null
+                ? "--"
+                : analysis.restingLikely
+                  ? "AT REST"
+                  : "MOVING",
             ],
           ].map(([label, value]) => (
             <div key={label} className="flex justify-between gap-3 border-b border-border/60 py-1">

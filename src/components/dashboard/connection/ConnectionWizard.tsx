@@ -1,17 +1,37 @@
+import { useShallow } from "zustand/react/shallow";
 import { useSensorStore } from "@/store/sensorStore";
 import { StatusPill, type PillTone } from "@/components/dashboard/StatusPill";
 import { Button } from "@/components/ui/button";
 
 export function ConnectionWizard() {
-  const s = useSensorStore();
+  const s = useSensorStore(
+    useShallow((st) => ({
+      transportType: st.settings.transportType,
+      connectionState: st.connectionState,
+      packetsReceived: st.packetsReceived,
+      packetsProcessed: st.packetsProcessed,
+      ecgSamples: st.ecgSamples,
+      ppgSamples: st.ppgSamples,
+      ppgIRCurrent: st.ppgIRCurrent,
+      ppgRedCurrent: st.ppgRedCurrent,
+      connect: st.connect,
+    })),
+  );
+  const isConnected = s.connectionState === "CONNECTED";
   const steps: Array<[string, boolean]> = [
-    [s.settings.transportType === "serial" ? "Choose USB Serial" : "Choose Wi-Fi WebSocket", true],
-    ["Connect ESP32", s.connectionState === "CONNECTED"],
-    ["Detect incoming data", s.packetsReceived > 0],
-    ["Validate packets", s.packetsProcessed > 0],
-    ["Detect ECG", s.ecgSamples > 0],
-    ["Detect PPG", s.ppgSamples > 0 || s.ppgRedCurrent !== null],
-    ["Start monitoring", s.packetsProcessed > 0 && (s.ecgSamples > 0 || s.ppgSamples > 0)],
+    [s.transportType === "serial" ? "Choose USB Serial" : "Choose Wi-Fi WebSocket", true],
+    ["Connect ESP32", isConnected],
+    ["Detect incoming data", isConnected && s.packetsReceived > 0],
+    ["Validate packets", isConnected && s.packetsProcessed > 0],
+    ["Detect ECG", isConnected && s.ecgSamples > 0],
+    [
+      "Detect PPG",
+      isConnected && (s.ppgSamples > 0 || s.ppgRedCurrent !== null || s.ppgIRCurrent !== null),
+    ],
+    [
+      "Start monitoring",
+      isConnected && s.packetsProcessed > 0 && (s.ecgSamples > 0 || s.ppgSamples > 0),
+    ],
   ];
 
   return (

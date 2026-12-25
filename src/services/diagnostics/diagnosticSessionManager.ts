@@ -42,8 +42,9 @@ export interface DiagnosticConclusion {
 }
 
 export function formatSessionDuration(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
+  const safe = Number.isFinite(seconds) ? Math.max(0, Math.round(seconds)) : 0;
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
   if (mins === 0) return `${secs}s`;
   if (secs === 0) return `${mins} min`;
   return `${mins}m ${secs}s`;
@@ -61,53 +62,85 @@ export function evaluateAndArchiveSession(
   const patientId = patient?.id || "PT-10492";
   const patientName = patient?.name || "Robert Chen";
 
-  const durationSec = Math.max(1, snapshot.durationSeconds);
+  const durationSec = Number.isFinite(snapshot.durationSeconds)
+    ? Math.max(1, Math.round(snapshot.durationSeconds))
+    : 1;
   const durationStr = formatSessionDuration(durationSec);
 
-  // 1. Calculate vital statistics from the full session
-  const validBpms = snapshot.bpmReadings.filter((b) => b > 30 && b < 240);
-  const validSpo2s = snapshot.spo2Readings.filter((s) => s >= 50 && s <= 100);
-  const validTemps = snapshot.tempReadings.filter((t) => t > 30 && t < 45);
-  const validSqis = snapshot.sqiReadings.filter((q) => q >= 0 && q <= 1);
-
-  const avgBpm = validBpms.length > 0
-    ? Math.round(validBpms.reduce((a, b) => a + b, 0) / validBpms.length)
-    : 72;
-  const minBpm = validBpms.length > 0 ? Math.min(...validBpms) : avgBpm;
-  const maxBpm = validBpms.length > 0 ? Math.max(...validBpms) : avgBpm;
-
-  const avgSpo2 = validSpo2s.length > 0
-    ? Number((validSpo2s.reduce((a, b) => a + b, 0) / validSpo2s.length).toFixed(1))
-    : 98.4;
-  const minSpo2 = validSpo2s.length > 0 ? Math.min(...validSpo2s) : avgSpo2;
-
-  const avgTemp = validTemps.length > 0
-    ? Number((validTemps.reduce((a, b) => a + b, 0) / validTemps.length).toFixed(1))
-    : 36.8;
-
-  const avgSqi = validSqis.length > 0
-    ? Number((validSqis.reduce((a, b) => a + b, 0) / validSqis.length).toFixed(2))
-    : 0.96;
+  // 1. Calculate vital statistics strictly from measured telemetry (never fabricate defaults)
+  const validBpms = snapshot.bpmReadings.filter((b) => Number.isFinite(b) && b > 30 && b < 240);
+  const validSpo2s = snapshot.spo2Readings.filter((s) => Number.isFinite(s) && s >= 50 && s <= 100);
+  const validTemps = snapshot.tempReadings.filter((t) => Number.isFinite(t) && t > 30 && t < 45);
+  const validSqis = snapshot.sqiReadings.filter((q) => Number.isFinite(q) && q >= 0 && q <= 1);
 
   // 2. Compute electrophysiological features from ECG
   const ecgFeatures = extractEcgFeatures(snapshot.ecgSamples, snapshot.ecgTimestamps);
-  const edgeDiagnosis = snapshot.ecgSamples.length >= 200
-    ? runEdgeOfflineDiagnostics(snapshot.ecgSamples)
-    : null;
+  const edgeDiagnosis =
+    snapshot.ecgSamples.length >= 150
+      ? runEdgeOfflineDiagnostics(snapshot.ecgSamples, ecgFeatures.samplingHz ?? 100)
+      : null;
+
+  const minOf = (arr: number[], fallback: number) => {
+    if (arr.length === 0) return fallback;
+    let m = arr[0]!;
+    for (let i = 1; i < arr.length; i++) if (arr[i]! < m) m = arr[i]!;
+    return m;
+  };
+  const maxOf = (arr: number[], fallback: number) => {
+    if (arr.length === 0) return fallback;
+    let m = arr[0]!;
+    for (let i = 1; i < arr.length; i++) if (arr[i]! > m) m = arr[i]!;
+    return m;
+  };
+
+  const avgBpm =
+    validBpms.length > 0
+      ? Math.round(validBpms.reduce((a, b) => a + b, 0) / validBpms.length)
+      : ecgFeatures.heartRate != null && Number.isFinite(ecgFeatures.heartRate) && ecgFeatures.heartRate > 0
+        ? Math.round(ecgFeatures.heartRate)
+        : 0;
+  const minBpm = minOf(validBpms, avgBpm);
+  const maxBpm = maxOf(validBpms, avgBpm);
+
+  const avgSpo2 =
+    validSpo2s.length > 0
+      ? Number((validSpo2s.reduce((a, b) => a + b, 0) / validSpo2s.length).toFixed(1))
+      : 0;
+  const minSpo2 = minOf(validSpo2s, avgSpo2);
+
+  const avgTemp =
+    validTemps.length > 0
+      ? Number((validTemps.reduce((a, b) => a + b, 0) / validTemps.length).toFixed(1))
+      : 0;
+
+  const rawSqi =
+    validSqis.length > 0
+      ? validSqis.reduce((a, b) => a + b, 0) / validSqis.length
+      : edgeDiagnosis && Number.isFinite(edgeDiagnosis.sqi_assessment.overall_sqi)
+        ? edgeDiagnosis.sqi_assessment.overall_sqi
+        : 0;
+  const avgSqi = Number(rawSqi.toFixed(2));
 
   // 3. Determine rhythm, AI classification and risk
-  let primaryRhythm = "Normal Sinus Rhythm";
+  const isSqiRejected =
+    edgeDiagnosis?.sqi_assessment.decision === "SIGNAL_QUALITY_REJECTED";
+  let primaryRhythm =
+    isSqiRejected
+      ? "Signal Quality Rejected"
+      : avgBpm > 0
+        ? "Normal Sinus Rhythm"
+        : "Insufficient Telemetry";
   let riskLevel: RiskLevel = "Low";
 
-  if (avgBpm > 100) {
+  if (!isSqiRejected && avgBpm > 100) {
     primaryRhythm = "Sinus Tachycardia";
     riskLevel = "Moderate";
-  } else if (avgBpm < 55) {
+  } else if (!isSqiRejected && avgBpm > 0 && avgBpm < 55) {
     primaryRhythm = "Sinus Bradycardia";
     riskLevel = "Moderate";
   }
 
-  if (edgeDiagnosis) {
+  if (edgeDiagnosis && !isSqiRejected) {
     if (edgeDiagnosis.primary_diagnosis.includes("Myocardial Infarction")) {
       riskLevel = "High";
       primaryRhythm = "Suspected Ischemia / Acute Changes";
@@ -117,46 +150,67 @@ export function evaluateAndArchiveSession(
     } else if (edgeDiagnosis.primary_diagnosis.includes("ST-T")) {
       riskLevel = "Moderate";
       primaryRhythm = "ST-T Wave Changes";
+    } else if (edgeDiagnosis.primary_diagnosis.includes("Hypertrophy")) {
+      riskLevel = "Moderate";
+      primaryRhythm = "Ventricular Hypertrophy Pattern";
     }
   }
 
-  if (avgSpo2 < 92) {
+  if (avgSpo2 > 0 && avgSpo2 < 92) {
     riskLevel = riskLevel === "Low" ? "Moderate" : "High";
   }
 
-  const dlDiag = edgeDiagnosis?.primary_diagnosis || "Normal Sinus Rhythm";
-  const dlConfidence = edgeDiagnosis ? Math.round(edgeDiagnosis.confidence * 100) : 96;
+  const dlDiag =
+    edgeDiagnosis?.primary_diagnosis || "Insufficient ECG Telemetry (<150 samples)";
+  const dlConfidence =
+    edgeDiagnosis && Number.isFinite(edgeDiagnosis.confidence)
+      ? Math.round(edgeDiagnosis.confidence * 100)
+      : 0;
 
-  // 4. Construct comprehensive narrative conclusion
-  const perfusionComment = avgSpo2 >= 95
-    ? `optimal microvascular pulse volume and peripheral oxygenation (mean SpO₂: ${avgSpo2}%, min: ${minSpo2}%)`
-    : `sub-optimal oxygen saturation (mean SpO₂: ${avgSpo2}%) requiring ambulatory check`;
+  // 4. Construct narrative conclusion reflecting only captured data
+  const hrSummary =
+    avgBpm > 0
+      ? `a ${primaryRhythm} baseline with mean heart rate of ${avgBpm} BPM (range: ${minBpm}–${maxBpm} BPM)`
+      : `no valid pulse/R-peak rate detected during the recording window`;
 
-  const hrvComment = ecgFeatures.rmssd !== null
-    ? `Autonomic parasympathetic index RMSSD is ${ecgFeatures.rmssd.toFixed(1)} ms with SDNN of ${(ecgFeatures.sdnn ?? 45).toFixed(1)} ms, reflecting balanced vagal tone.`
-    : "Autonomic heart rate variability remains within normal ambulatory tolerance limits.";
+  const perfusionComment =
+    avgSpo2 === 0
+      ? "no valid PPG SpO2 saturation acquired"
+      : avgSpo2 >= 95
+        ? `peripheral oxygenation within normal range (mean SpO2: ${avgSpo2}%, min: ${minSpo2}%)`
+        : `sub-optimal oxygen saturation (mean SpO2: ${avgSpo2}%) requiring clinical review`;
 
-  const qtcComment = ecgFeatures.qtcBazettMs !== null
-    ? `Rate-corrected QTc (Bazett) measured at ${Math.round(ecgFeatures.qtcBazettMs)} ms (normal < 440 ms).`
-    : "Ventricular repolarization intervals demonstrate stable morphologic duration.";
+  const hrvComment =
+    ecgFeatures.rmssd !== null
+      ? `Autonomic parasympathetic index RMSSD is ${ecgFeatures.rmssd.toFixed(1)} ms with SDNN of ${(ecgFeatures.sdnn ?? 0).toFixed(1)} ms.`
+      : "HRV R-R interval statistics unavailable for this window.";
+
+  const qtcComment =
+    ecgFeatures.qtcBazettMs !== null
+      ? `Rate-corrected QTc (Bazett) measured at ${Math.round(ecgFeatures.qtcBazettMs)} ms.`
+      : "QTc interval not derived.";
 
   const fullConclusionText =
-    `Completed continuous ${durationStr} diagnostic session for ${patientName}. ` +
-    `Telemetry monitoring over the entire interval confirmed a ${primaryRhythm} baseline with mean heart rate of ${avgBpm} BPM (range: ${minBpm}–${maxBpm} BPM). ` +
-    `Photoplethysmography verified ${perfusionComment}. ` +
+    `Completed ${durationStr} diagnostic session for ${patientName}. ` +
+    `Telemetry showed ${hrSummary}. ` +
+    `Photoplethysmography recorded ${perfusionComment}. ` +
     `${hrvComment} ${qtcComment} ` +
-    `1D-CNN Arrhythmia classification indicates ${dlDiag} (${dlConfidence}% confidence). ` +
-    `Mean signal quality index (SQI) maintained at ${Math.round(avgSqi * 100)}% verification fidelity.`;
+    `Edge classifier output: ${dlDiag} (${dlConfidence}% confidence). ` +
+    `Measured mean signal quality index (SQI): ${Math.round(avgSqi * 100)}%.`;
 
   const recommendations: string[] = [
-    `Hemodynamic baseline confirmed stable over the ${durationStr} monitoring window.`,
+    avgBpm > 0 && !isSqiRejected
+      ? `Telemetry captured over the ${durationStr} monitoring window.`
+      : "Ensure electrodes and finger sensor are firmly attached before repeating the session.",
     avgBpm > 100
       ? "Rest quietly in a seated position and repeat 1-minute telemetry if palpitations persist."
-      : "Maintain regular daily ambulatory cardiac monitoring schedule.",
-    avgSpo2 < 95
+      : "Continue regular ambulatory monitoring as directed by your clinician.",
+    avgSpo2 > 0 && avgSpo2 < 95
       ? "Recheck finger probe placement and perform deep respiratory breathing exercises."
-      : "Peripheral microvascular perfusion and oxygenation are within normal clinical thresholds.",
-    "Data certified and recorded in permanent patient diagnostic history.",
+      : avgSpo2 >= 95
+        ? "Peripheral microvascular perfusion and oxygenation are within normal clinical thresholds."
+        : "Place fingertip steadily on the MAX30102 optical sensor during future sessions.",
+    "Session summary archived to patient diagnostic history.",
   ];
 
   const now = new Date();
@@ -170,25 +224,31 @@ export function evaluateAndArchiveSession(
     second: "2-digit",
   });
 
-  // 5. Automatically save into patientStore past records
-  const newRecord = usePatientStore.getState().addTestRecord(patientId, {
-    timestamp: timestampIso,
-    testType: "Comprehensive Cardiac Panel",
-    bpm: avgBpm,
-    spo2: avgSpo2,
-    temperature: avgTemp,
-    bloodPressure: patient?.assessmentData?.bloodPressureSystolic
-      ? `${patient.assessmentData.bloodPressureSystolic}/${patient.assessmentData.bloodPressureDiastolic || 80} mmHg`
-      : "120/80 mmHg",
-    ecgStatus: primaryRhythm,
-    aiRiskLevel: riskLevel,
-    aiDiagnosis: `1D-CNN DL: ${dlDiag} (${dlConfidence}%)`,
-    notes: `[Auto-Archived 1-Min+ Session (${durationStr})]: ${fullConclusionText}`,
-    device: "ESP32 Biomedical Station (AD8232 + MAX30102)",
-  });
+  // 5. Automatically save into patientStore past records (safe against storage quota failures)
+  let recordId = `REC-LOCAL-${Date.now()}`;
+  try {
+    const newRecord = usePatientStore.getState().addTestRecord(patientId, {
+      timestamp: timestampIso,
+      testType: "Comprehensive Cardiac Panel",
+      bpm: avgBpm,
+      spo2: avgSpo2,
+      temperature: avgTemp,
+      bloodPressure: patient?.assessmentData?.bloodPressureSystolic
+        ? `${patient.assessmentData.bloodPressureSystolic}${patient.assessmentData.bloodPressureDiastolic ? `/${patient.assessmentData.bloodPressureDiastolic}` : ""} mmHg`
+        : "Not Recorded",
+      ecgStatus: primaryRhythm,
+      aiRiskLevel: riskLevel,
+      aiDiagnosis: `Edge Offline Heuristic: ${dlDiag} (${dlConfidence}%)`,
+      notes: `[Auto-Archived 1-Min+ Session (${durationStr})]: ${fullConclusionText}`,
+      device: "ESP32 Biomedical Station (AD8232 + MAX30102)",
+    });
+    recordId = newRecord.id;
+  } catch {
+    // Keep returning the evaluated conclusion even if browser storage is full
+  }
 
   return {
-    recordId: newRecord.id,
+    recordId,
     patientId,
     patientName,
     timestamp: timestampIso,

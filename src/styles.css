@@ -6,17 +6,8 @@
 
 /*
  * ==========================================================================
- * HEART CLEAN-TECH DESIGN SYSTEM
- * Luxury Haute-Technologie Theme for "HEART"
- *
- * Core Color Foundations:
- *   Family 01: Neutrals & Monochromes (N01 #0A0D0B Obsidian Carbon, N02 #121613 Pitch Charcoal, N10 #F8FAF8 Alabaster)
- *   Family 02: Forest & Emerald Greens (G04 #0F5E24 Signature Brand Forest, G06 #228B40 Vibrant Emerald)
- *   Family 03: Clean-Tech Lime & Chartreuse (L06 #AEE454 Solar Chartreuse, L07 #C4F068 Electric Lime)
- *   Family 04: Cyan & Jade Teals (T04 #00B496 Persian Jade Teal, T06 #1DB2BA Radiant Cyan)
- *   Family 05: Royal & Sky Blues (B01 #081226 Midnight Abyss, B02 #0C1E40 Oxford Deep Blue, B06 #3885F2 Azure)
- *   Family 07: Crimson & Rose Reds (R04 #9C1535 Tuscan Ruby, R06 #EE0943 Vivid Crimson Rose)
- *   Family 09: Gold & Ochre Yellows (Y03 #7D600B Antique Brass, Y05 #F0C807 Warm Amber Gold)
+ * HEART CLINICAL DESIGN SYSTEM
+ * Unified Medical & Precision Bio-Signal Tokens for "Ear-to-Heart"
  * ==========================================================================
  */
 
@@ -28,31 +19,77 @@
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
+
+  /* Backgrounds & Surfaces */
   --color-background: var(--background);
+  --color-background-secondary: var(--background-secondary);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
+  --color-card-elevated: var(--card-elevated);
+  --color-surface-inset: var(--surface-inset);
+  --color-modal: var(--modal);
+  --color-modal-foreground: var(--modal-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
+
+  /* Typography */
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-inverse: var(--text-inverse);
+
+  /* Primary & Secondary Actions */
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-active: var(--primary-active);
+  --color-primary-disabled: var(--primary-disabled);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary-hover: var(--secondary-hover);
+  --color-secondary-active: var(--secondary-active);
+
+  /* Navigation */
+  --color-nav-bg: var(--nav-bg);
+  --color-nav-text: var(--nav-text);
+  --color-nav-active-bg: var(--nav-active-bg);
+  --color-nav-active-text: var(--nav-active-text);
+  --color-nav-hover-bg: var(--nav-hover-bg);
+
+  /* Muted, Accent, Destructive */
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+
+  /* Borders, Inputs, Focus */
   --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
   --color-input: var(--input);
+  --color-input-bg: var(--input-bg);
+  --color-input-border: var(--input-border);
+  --color-input-placeholder: var(--input-placeholder);
+  --color-input-focus: var(--input-focus);
   --color-ring: var(--ring);
+  --color-focus-ring: var(--focus-ring);
   --color-ring-offset-background: var(--background);
+
+  /* Charts */
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --color-chart-grid: var(--chart-grid);
+  --color-chart-axis: var(--chart-axis);
+  --color-chart-tooltip-bg: var(--chart-tooltip-bg);
+  --color-chart-tooltip-fg: var(--chart-tooltip-fg);
+  --color-chart-tooltip-border: var(--chart-tooltip-border);
+
+  /* Sidebar */
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -61,208 +98,357 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Sensors */
   --color-signal-ecg: var(--signal-ecg);
   --color-signal-ir: var(--signal-ir);
   --color-signal-red: var(--signal-red);
+  --color-signal-pulse: var(--signal-pulse);
   --color-signal-grid: var(--signal-grid);
+
+  /* Clinical Status */
   --color-status-ok: var(--status-ok);
+  --color-status-ok-bg: var(--status-ok-bg);
+  --color-status-ok-border: var(--status-ok-border);
   --color-status-warn: var(--status-warn);
+  --color-status-warn-bg: var(--status-warn-bg);
+  --color-status-warn-border: var(--status-warn-border);
+  --color-status-critical: var(--status-critical);
+  --color-status-critical-bg: var(--status-critical-bg);
+  --color-status-critical-border: var(--status-critical-border);
+  --color-status-info: var(--status-info);
+  --color-status-info-bg: var(--status-info-bg);
+  --color-status-info-border: var(--status-info-border);
   --color-status-idle: var(--status-idle);
+  --color-status-idle-bg: var(--status-idle-bg);
+  --color-status-idle-border: var(--status-idle-border);
+
+  /* Alerts */
+  --color-alert-info: var(--alert-info);
+  --color-alert-info-bg: var(--alert-info-bg);
+  --color-alert-info-border: var(--alert-info-border);
+  --color-alert-success: var(--alert-success);
+  --color-alert-success-bg: var(--alert-success-bg);
+  --color-alert-success-border: var(--alert-success-border);
+  --color-alert-warning: var(--alert-warning);
+  --color-alert-warning-bg: var(--alert-warning-bg);
+  --color-alert-warning-border: var(--alert-warning-border);
+  --color-alert-error: var(--alert-error);
+  --color-alert-error-bg: var(--alert-error-bg);
+  --color-alert-error-border: var(--alert-error-border);
+
+  /* Printable Report Tokens */
+  --color-report-bg: var(--report-bg);
+  --color-report-surface: var(--report-surface);
+  --color-report-fg: var(--report-fg);
+  --color-report-muted: var(--report-muted);
+  --color-report-border: var(--report-border);
+
   --color-gold-brass: var(--gold-brass);
   --color-gold-amber: var(--gold-amber);
   --font-display: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* ── LIGHT MODE (Artisanal Cold-Pressed Washi & Executive Luxury) ────────── */
+/* ── LIGHT MODE (Cool Clinical Neutral & Deep Navy Typography) ─────────── */
 :root {
   --radius: 0.875rem;
 
-  /* Canvas Backgrounds — Artisanal Washi Base with Natural Cellulose Tooth (σ = 7.2) */
-  --background:        #F6F8F5;
-  --card:              #FFFFFF;
-  --popover:           #FFFFFF;
+  /* Backgrounds & Surfaces */
+  --background:          #F4F7F9;
+  --background-secondary:#EBF1F5;
+  --card:                #FFFFFF;
+  --card-elevated:       #FFFFFF;
+  --surface-inset:       #F8FAFC;
+  --modal:               #FFFFFF;
+  --modal-foreground:    #0F233C;
+  --popover:             #FFFFFF;
+  --popover-foreground:  #0F233C;
 
-  /* Typography — Deep Oxford Blue (B02 #0C1E40) & Pitch Charcoal (N02 #121613) */
-  --foreground:        #0C1E40;
-  --card-foreground:   #0C1E40;
-  --popover-foreground:#0C1E40;
+  /* Typography */
+  --foreground:          #0F233C;
+  --card-foreground:     #0F233C;
+  --text-primary:        #0F233C;
+  --text-secondary:      #334B63;
+  --text-inverse:        #FFFFFF;
 
-  /* Primary Accent — Persian Jade Teal (T04 #00B496) & Signature Forest (G04 #0F5E24) */
-  --primary:           #00B496;
-  --primary-foreground:#FFFFFF;
+  /* Primary Action — Restrained Clinical Teal (6.07:1 with #FFFFFF) */
+  --primary:             #0D6E6B;
+  --primary-foreground:  #FFFFFF;
+  --primary-hover:       #0A5856;
+  --primary-active:      #084745;
+  --primary-disabled:    rgba(13, 110, 107, 0.45);
 
-  /* Secondary — Ceramic Mist (N09 #E5EBE6) & Executive Navy (B03 #102C5C) */
-  --secondary:         #EBF0EC;
-  --secondary-foreground:#102C5C;
+  /* Secondary */
+  --secondary:           #E6EEF2;
+  --secondary-foreground:#0F233C;
+  --secondary-hover:     #DAE5EC;
+  --secondary-active:    #CEDCE6;
 
-  /* Muted — Subtle Paper Tint & Heather Neutral Grey (N06 #6E7770) */
-  --muted:             #EEF3EF;
-  --muted-foreground:  #536359;
+  /* Navigation */
+  --nav-bg:              rgba(244, 247, 249, 0.90);
+  --nav-text:            #334B63;
+  --nav-active-bg:       rgba(13, 110, 107, 0.11);
+  --nav-active-text:     #0A5856;
+  --nav-hover-bg:        rgba(15, 35, 60, 0.06);
 
-  /* Accent — Arctic Cloud (B10 #E4EFFE) & Mediterranean Azure */
-  --accent:            #E4EFFE;
-  --accent-foreground: #0C1E40;
+  /* Muted */
+  --muted:               #EDF2F7;
+  --muted-foreground:    #475B6E;
 
-  /* Destructive — Tuscan Ruby (R04 #9C1535) & Burgundy Noir (R01 #2B060E) */
-  --destructive:       #9C1535;
+  /* Accent */
+  --accent:              #E6F2F4;
+  --accent-foreground:   #0F233C;
+
+  /* Destructive */
+  --destructive:         #B91C2E;
   --destructive-foreground:#FFFFFF;
 
-  /* Luxury Metals */
-  --gold-brass:        #7D600B;
-  --gold-amber:        #A6810E;
+  /* Clinical Metals */
+  --gold-brass:          #855209;
+  --gold-amber:          #A6690D;
 
-  /* Borders & Inputs — Architectural Hairlines */
-  --border:            rgba(16, 44, 92, 0.11);
-  --input:             rgba(16, 44, 92, 0.14);
-  --ring:              #00B496;
+  /* Borders, Inputs & Focus */
+  --border:              rgba(15, 35, 60, 0.12);
+  --border-subtle:       rgba(15, 35, 60, 0.07);
+  --border-strong:       rgba(15, 35, 60, 0.24);
+  --input:               rgba(15, 35, 60, 0.18);
+  --input-bg:            #FFFFFF;
+  --input-border:        rgba(15, 35, 60, 0.20);
+  --input-placeholder:   #5D7184;
+  --input-focus:         #0D6E6B;
+  --ring:                #0D6E6B;
+  --focus-ring:          #0D6E6B;
 
-  /* Medical Signals — Calibrated for Crisp Paper Contrast */
-  --signal-ecg:        #0F5E24;
-  --signal-ir:         #1656AD;
-  --signal-red:        #EE0943;
-  --signal-grid:       rgba(0, 180, 150, 0.09);
+  /* Sensors — Calibrated for High Paper & Screen Contrast */
+  --signal-ecg:          #0D6E6B;
+  --signal-ir:           #1D4ED8;
+  --signal-red:          #C81E3A;
+  --signal-pulse:        #0D6E6B;
+  --signal-grid:         rgba(15, 35, 60, 0.09);
 
-  /* Status Indicators */
-  --status-ok:         #0F5E24;
-  --status-warn:       #A6810E;
-  --status-idle:       #6E7770;
+  /* Clinical Status Indicators */
+  --status-ok:           #0F7650;
+  --status-ok-bg:        rgba(15, 118, 80, 0.09);
+  --status-ok-border:    rgba(15, 118, 80, 0.28);
+  --status-warn:         #9A5B0A;
+  --status-warn-bg:      rgba(180, 108, 12, 0.09);
+  --status-warn-border:  rgba(180, 108, 12, 0.26);
+  --status-critical:     #B91C2E;
+  --status-critical-bg:  rgba(185, 28, 46, 0.09);
+  --status-critical-border:rgba(185, 28, 46, 0.26);
+  --status-info:         #1D56B5;
+  --status-info-bg:      rgba(29, 86, 181, 0.08);
+  --status-info-border:  rgba(29, 86, 181, 0.28);
+  --status-idle:         #475569;
+  --status-idle-bg:      rgba(71, 85, 105, 0.09);
+  --status-idle-border:  rgba(71, 85, 105, 0.22);
 
-  /* Chart Colors */
-  --chart-1: #00B496;
-  --chart-2: #1656AD;
-  --chart-3: #9C1535;
-  --chart-4: #F0C807;
-  --chart-5: #3885F2;
+  /* Alerts */
+  --alert-info:          #1D56B5;
+  --alert-info-bg:       rgba(29, 86, 181, 0.07);
+  --alert-info-border:   rgba(29, 86, 181, 0.26);
+  --alert-success:       #156F44;
+  --alert-success-bg:    rgba(21, 111, 68, 0.08);
+  --alert-success-border:rgba(21, 111, 68, 0.24);
+  --alert-warning:       #92560A;
+  --alert-warning-bg:    rgba(180, 108, 12, 0.09);
+  --alert-warning-border:rgba(180, 108, 12, 0.26);
+  --alert-error:         #B91C2E;
+  --alert-error-bg:      rgba(185, 28, 46, 0.08);
+  --alert-error-border:  rgba(185, 28, 46, 0.25);
+
+  /* Charts */
+  --chart-1:             #0D6E6B;
+  --chart-2:             #1D4ED8;
+  --chart-3:             #B91C2E;
+  --chart-4:             #B45309;
+  --chart-5:             #475569;
+  --chart-grid:          rgba(15, 35, 60, 0.10);
+  --chart-axis:          #475B6E;
+  --chart-tooltip-bg:    #FFFFFF;
+  --chart-tooltip-fg:    #0F233C;
+  --chart-tooltip-border:rgba(15, 35, 60, 0.16);
+
+  /* Printable Report Tokens */
+  --report-bg:           #FFFFFF;
+  --report-surface:      #F8FAFC;
+  --report-fg:           #0F233C;
+  --report-muted:        #475B6E;
+  --report-border:       #CBD5E1;
 
   /* Sidebar */
-  --sidebar:                      #FBFDFB;
-  --sidebar-foreground:           #0C1E40;
-  --sidebar-primary:              #00B496;
+  --sidebar:                      #F8FAFC;
+  --sidebar-foreground:           #0F233C;
+  --sidebar-primary:              #0D6E6B;
   --sidebar-primary-foreground:   #FFFFFF;
-  --sidebar-accent:               #EEF3EF;
-  --sidebar-accent-foreground:    #0C1E40;
-  --sidebar-border:               rgba(16, 44, 92, 0.10);
-  --sidebar-ring:                 #00B496;
+  --sidebar-accent:               #E6EEF2;
+  --sidebar-accent-foreground:    #0F233C;
+  --sidebar-border:               rgba(15, 35, 60, 0.12);
+  --sidebar-ring:                 #0D6E6B;
 
-  /* Glass Tint (Light) — Acid-Etched Frosted Washi */
-  --glass-bg: rgba(255, 255, 255, 0.82);
-  --glass-border: rgba(16, 44, 92, 0.08);
-  --header-bg: rgba(246, 248, 245, 0.86);
+  /* Glass & Header */
+  --glass-bg: rgba(255, 255, 255, 0.88);
+  --glass-border: rgba(15, 35, 60, 0.10);
+  --header-bg: rgba(244, 247, 249, 0.90);
+  --bg-noise-texture: none;
 }
 
-/* ── DARK MODE (Obsidian Carbon & Midnight Velvet Tooth) ──────────────────── */
+/* ── DARK MODE (Deep Clinical Blue-Black / Dark Navy Surfaces) ───────────── */
 .dark {
-  /* Canvas Backgrounds — Obsidian Carbon (N01 #0A0D0B) & Midnight Abyss (B01 #081226) */
-  --background:        #090C0A;
-  --card:              #111512;
-  --popover:           #111512;
+  /* Canvas & Distinct Surface Elevations (Avoids #000000 harsh contrast) */
+  --background:          #0B121D;
+  --background-secondary:#0E1726;
+  --card:                #121D2E;
+  --card-elevated:       #17253B;
+  --surface-inset:       #0E1624;
+  --modal:               #142033;
+  --modal-foreground:    #F1F5F9;
+  --popover:             #162338;
+  --popover-foreground:  #F1F5F9;
 
-  /* Typography — Alabaster Pure White (N10 #F8FAF8) & Cool Platinum (N07 #9BA59E) */
-  --foreground:        #F8FAF8;
-  --card-foreground:   #F8FAF8;
-  --popover-foreground:#F8FAF8;
+  /* Typography */
+  --foreground:          #F1F5F9;
+  --card-foreground:     #F1F5F9;
+  --text-primary:        #F1F5F9;
+  --text-secondary:      #CBD5E1;
+  --text-inverse:        #06181A;
 
-  /* Primary Accent — Radiant Cyan (T06 #1DB2BA) & Persian Jade Teal (T04 #00B496) */
-  --primary:           #00B496;
-  --primary-foreground:#062325;
+  /* Primary Action — Restrained Luminous Medical Teal (7.4:1 with #06181A) */
+  --primary:             #2AB7AA;
+  --primary-foreground:  #06181A;
+  --primary-hover:       #38C6B8;
+  --primary-active:      #1D9E92;
+  --primary-disabled:    rgba(42, 183, 170, 0.40);
 
-  /* Secondary — Dark Mineral Slate (N04 #2B312D) & Warm Silk Silver (N08 #C4CEC6) */
-  --secondary:         #181E1A;
-  --secondary-foreground:#D9E2DC;
+  /* Secondary */
+  --secondary:           #18253A;
+  --secondary-foreground:#E2E8F0;
+  --secondary-hover:     #1F304A;
+  --secondary-active:    #263B5C;
 
-  /* Muted — Deep Carton (N03 #1A1E1B) & Graphite Medium (N05 #48504A) */
-  --muted:             #151A16;
-  --muted-foreground:  #8E9E94;
+  /* Navigation */
+  --nav-bg:              rgba(11, 18, 29, 0.88);
+  --nav-text:            #CBD5E1;
+  --nav-active-bg:       rgba(42, 183, 170, 0.16);
+  --nav-active-text:     #5EEAD4;
+  --nav-hover-bg:        rgba(255, 255, 255, 0.06);
 
-  /* Accent — Abyssal Marine (T01 #062325) & Oxford Deep Blue (B02 #0C1E40) */
-  --accent:            #102C5C;
-  --accent-foreground: #E4EFFE;
+  /* Muted */
+  --muted:               #182438;
+  --muted-foreground:    #94A3B8;
 
-  /* Destructive — Vivid Crimson Rose (R06 #EE0943) & Cherry Silk (R07 #F42E5D) */
-  --destructive:       #EE0943;
+  /* Accent */
+  --accent:              #1B2E48;
+  --accent-foreground:   #F1F5F9;
+
+  /* Destructive */
+  --destructive:         #E11D48;
   --destructive-foreground:#FFFFFF;
 
-  /* Luxury Metals */
-  --gold-brass:        #F0C807;
-  --gold-amber:        #F6D52B;
+  /* Clinical Metals */
+  --gold-brass:          #D4A317;
+  --gold-amber:          #FBBF24;
 
-  /* Borders & Inputs — Chamfered Fine Hairlines */
-  --border:            rgba(255, 255, 255, 0.08);
-  --input:             rgba(255, 255, 255, 0.12);
-  --ring:              #00B496;
+  /* Borders, Inputs & Focus */
+  --border:              rgba(148, 163, 184, 0.16);
+  --border-subtle:       rgba(148, 163, 184, 0.10);
+  --border-strong:       rgba(148, 163, 184, 0.30);
+  --input:               rgba(148, 163, 184, 0.22);
+  --input-bg:            #0E1624;
+  --input-border:        rgba(148, 163, 184, 0.24);
+  --input-placeholder:   #7E91A8;
+  --input-focus:         #2AB7AA;
+  --ring:                #2AB7AA;
+  --focus-ring:          #2AB7AA;
 
-  /* Medical Signals — High-Vibrancy Glowing Waveforms */
-  --signal-ecg:        #1DB2BA;
-  --signal-ir:         #3885F2;
-  --signal-red:        #F42E5D;
-  --signal-grid:       rgba(29, 178, 186, 0.11);
+  /* Sensors — High-Clarity Waveforms & Oscilloscope Grid */
+  --signal-ecg:          #2DD4BF;
+  --signal-ir:           #60A5FA;
+  --signal-red:          #FB7185;
+  --signal-pulse:        #2DD4BF;
+  --signal-grid:         rgba(148, 163, 184, 0.15);
 
-  /* Status Indicators */
-  --status-ok:         #4EA662;
-  --status-warn:       #F0C807;
-  --status-idle:       #6E7770;
+  /* Clinical Status Indicators */
+  --status-ok:           #34D399;
+  --status-ok-bg:        rgba(52, 211, 153, 0.14);
+  --status-ok-border:    rgba(52, 211, 153, 0.30);
+  --status-warn:         #FBBF24;
+  --status-warn-bg:      rgba(251, 191, 36, 0.14);
+  --status-warn-border:  rgba(251, 191, 36, 0.30);
+  --status-critical:     #FB7185;
+  --status-critical-bg:  rgba(251, 113, 133, 0.15);
+  --status-critical-border:rgba(251, 113, 133, 0.32);
+  --status-info:         #60A5FA;
+  --status-info-bg:      rgba(59, 130, 246, 0.14);
+  --status-info-border:  rgba(96, 165, 250, 0.34);
+  --status-idle:         #CBD5E1;
+  --status-idle-bg:      rgba(148, 163, 184, 0.14);
+  --status-idle-border:  rgba(148, 163, 184, 0.28);
 
-  /* Chart Colors */
-  --chart-1: #00B496;
-  --chart-2: #3885F2;
-  --chart-3: #EE0943;
-  --chart-4: #F6D52B;
-  --chart-5: #1DB2BA;
+  /* Alerts */
+  --alert-info:          #60A5FA;
+  --alert-info-bg:       rgba(59, 130, 246, 0.12);
+  --alert-info-border:   rgba(96, 165, 250, 0.30);
+  --alert-success:       #34D399;
+  --alert-success-bg:    rgba(52, 211, 153, 0.12);
+  --alert-success-border:rgba(52, 211, 153, 0.28);
+  --alert-warning:       #FBBF24;
+  --alert-warning-bg:    rgba(251, 191, 36, 0.12);
+  --alert-warning-border:rgba(251, 191, 36, 0.28);
+  --alert-error:         #FB7185;
+  --alert-error-bg:      rgba(251, 113, 133, 0.13);
+  --alert-error-border:  rgba(251, 113, 133, 0.30);
+
+  /* Charts */
+  --chart-1:             #2AB7AA;
+  --chart-2:             #60A5FA;
+  --chart-3:             #FB7185;
+  --chart-4:             #FBBF24;
+  --chart-5:             #94A3B8;
+  --chart-grid:          rgba(148, 163, 184, 0.14);
+  --chart-axis:          #94A3B8;
+  --chart-tooltip-bg:    #17253B;
+  --chart-tooltip-fg:    #F1F5F9;
+  --chart-tooltip-border:rgba(148, 163, 184, 0.24);
+
+  /* Printable Report Tokens (Paper stays white on export/print) */
+  --report-bg:           #FFFFFF;
+  --report-surface:      #F8FAFC;
+  --report-fg:           #0F233C;
+  --report-muted:        #475B6E;
+  --report-border:       #CBD5E1;
 
   /* Sidebar */
-  --sidebar:                      #0F1310;
-  --sidebar-foreground:           #F8FAF8;
-  --sidebar-primary:              #00B496;
-  --sidebar-primary-foreground:   #062325;
-  --sidebar-accent:               #181E1A;
-  --sidebar-accent-foreground:    #F8FAF8;
-  --sidebar-border:               rgba(255, 255, 255, 0.08);
-  --sidebar-ring:                 #00B496;
+  --sidebar:                      #0E1726;
+  --sidebar-foreground:           #F1F5F9;
+  --sidebar-primary:              #2AB7AA;
+  --sidebar-primary-foreground:   #06181A;
+  --sidebar-accent:               #18253A;
+  --sidebar-accent-foreground:    #F1F5F9;
+  --sidebar-border:               rgba(148, 163, 184, 0.16);
+  --sidebar-ring:                 #2AB7AA;
 
-  /* Glass Tint (Dark) — Acid-Etched Smoked Obsidian Glass */
-  --glass-bg: rgba(17, 21, 18, 0.78);
-  --glass-border: rgba(255, 255, 255, 0.085);
-  --header-bg: rgba(9, 12, 10, 0.84);
+  /* Glass & Header */
+  --glass-bg: rgba(18, 29, 46, 0.88);
+  --glass-border: rgba(148, 163, 184, 0.18);
+  --header-bg: rgba(11, 18, 29, 0.88);
+  --bg-noise-texture: none;
 }
 
 /*
- * ── AUTHENTIC PHYSICAL MATTE NOISE TEXTURE ON ALL BACKGROUND COLORS ────────
- * High-definition multi-frequency Gaussian noise grain:
- * Light mode: Artisanal Cold-Pressed Washi (σ = 7.2)
- * Dark mode:  Velvety Obsidian Carbon tooth (σ = 6.4)
- * Strictly applied to background colors only — NEVER over images, videos, or graphs!
+ * ── BACKGROUND CANVAS CONTROL ─────────────────────────────────────────────
  */
-:root {
-  --bg-noise-texture: url("/textures/matte-noise-light.png");
-}
-
-.dark {
-  --bg-noise-texture: url("/textures/matte-noise-dark.png");
-}
-
-/*
- * ── AUTHENTIC PHYSICAL MATTE NOISE ON BACKGROUND CANVAS ONLY ──────────────
- * Applied strictly to the outer backdrop / canvas.
- * Small boxes, cards, widgets, inputs, dialogs, and media remain 100% CLEAN
- * and smooth, displaying their normal, simple colors as per light and dark mode.
- */
-:root {
-  --bg-noise-texture: url("/textures/matte-noise-light.png");
-}
-
-.dark {
-  --bg-noise-texture: url("/textures/matte-noise-dark.png");
-}
-
-/* Background canvas with silky gentle matte grain */
 html,
 body {
-  background-color: var(--color-background);
-  background-image: var(--bg-noise-texture);
-  background-repeat: repeat;
-  background-size: 180px 180px;
-  background-attachment: fixed;
+  background-color: var(--background);
+  background-image: none;
+}
+
+html.dark,
+html.dark body {
+  background-color: var(--background);
+  background-image: none !important;
 }
 
 /* Ensure root layout allows fixed body background canvas to show through */
@@ -307,10 +493,9 @@ header {
 [class*="bg-[#1A2639]"],
 [class*="bg-[#F3F6F9]"],
 [class*="bg-[#F7F9FC]"],
-section,
+section:not(.diagnostic-card-analyzing):not(.diagnostic-card-complete),
 article,
 fieldset,
-button,
 input,
 select,
 textarea {
@@ -334,128 +519,106 @@ canvas *,
 [data-no-noise="true"],
 .no-noise {
   background-image: none !important;
+}
+
+img,
+video,
+canvas,
+picture,
+.recharts-wrapper,
+.recharts-responsive-container,
+.aspect-video,
+[data-no-noise="true"],
+.no-noise {
   isolation: isolate;
-  position: relative;
-  z-index: 1;
 }
 
 /*
  * ── TACTILE MATERIAL ARCHETYPES ───────────────────
  */
 
-/* 01. Solar Photovoltaic Wafer (.tex-photovoltaic) */
+/* 01. Clean Clinical Surface (.tex-photovoltaic) */
 .tex-photovoltaic {
-  background-color: #08201c !important;
-  background-image:
-    linear-gradient(rgba(0, 180, 150, 0.08) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 180, 150, 0.08) 1px, transparent 1px),
-    radial-gradient(circle at 50% 0%, rgba(0, 180, 150, 0.16), transparent 70%);
-  background-size: 24px 24px, 24px 24px, 100% 100%;
-  border: 1.5px solid rgba(0, 180, 150, 0.28) !important;
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.15),
-    0 8px 24px rgba(0, 0, 0, 0.35);
+  background-color: var(--card) !important;
+  background-image: none !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 8px 24px rgba(3, 10, 24, 0.36);
 }
 :root:not(.dark) .tex-photovoltaic {
-  background-color: #ffffff !important;
+  background-color: var(--card) !important;
   color: var(--foreground) !important;
-  border: 1px solid rgba(16, 44, 92, 0.12) !important;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.05) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 4px 18px rgba(15, 35, 60, 0.05) !important;
 }
 
-/* 02. Artisanal Cold-Pressed Washi (.tex-washi) */
+/* 02. Clean Card Surface (.tex-washi) */
 .tex-washi {
-  background-color: #f7f9f5 !important;
-  background-image:
-    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.7) 0%, transparent 60%),
-    radial-gradient(rgba(15, 94, 36, 0.04) 1px, transparent 0);
-  border: 1.5px solid rgba(15, 94, 36, 0.16) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.8),
-    0 4px 18px rgba(0, 0, 0, 0.05),
-    0 1px 3px rgba(0, 0, 0, 0.03);
+  background-color: var(--card) !important;
+  background-image: none !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 4px 18px rgba(15, 35, 60, 0.05);
 }
 .dark .tex-washi {
-  background-color: #121815 !important;
-  background-image:
-    radial-gradient(circle at 50% 0%, rgba(0, 180, 150, 0.08) 0%, transparent 60%),
-    radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 0);
-  border: 1.5px solid rgba(0, 180, 150, 0.18) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 6px 22px rgba(0, 0, 0, 0.4);
+  background-color: var(--card) !important;
+  background-image: none !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 6px 22px rgba(3, 10, 24, 0.42);
 }
 
-/* 03. Bead-Blasted Anodized Aluminum (.tex-anodized) */
+/* 03. Elevated Surface Card (.tex-anodized) */
 .tex-anodized {
-  background-color: #2b312d !important;
-  background-image: radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.10), transparent 70%);
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 10px 28px rgba(0, 0, 0, 0.40);
+  background-color: var(--card-elevated) !important;
+  background-image: none !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 10px 28px rgba(3, 10, 24, 0.42);
 }
 :root:not(.dark) .tex-anodized {
-  background-color: #e5ebe6 !important;
-  background-image: radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.80), transparent 70%);
-  border: 1px solid rgba(16, 44, 92, 0.14) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 4px 16px rgba(0, 0, 0, 0.06);
+  background-color: var(--surface-inset) !important;
+  background-image: none !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 4px 16px rgba(15, 35, 60, 0.05);
 }
 
-/* 04. Acid-Etched Smoked Obsidian Glass (.tex-frosted-glass) */
+/* 04. Clinical Frosted Header / Glass (.tex-frosted-glass) */
 .tex-frosted-glass {
-  background-color: rgba(12, 18, 14, 0.85) !important;
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border: 1px solid rgba(174, 228, 84, 0.20) !important;
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.18),
-    0 12px 36px rgba(0, 0, 0, 0.45);
+  background-color: var(--glass-bg) !important;
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: 0 12px 32px rgba(3, 10, 24, 0.45);
 }
 :root:not(.dark) .tex-frosted-glass {
-  background-color: rgba(248, 250, 248, 0.88) !important;
+  background-color: var(--glass-bg) !important;
   backdrop-filter: blur(20px) saturate(160%);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border: 1px solid rgba(15, 94, 36, 0.18) !important;
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.9),
-    0 12px 36px rgba(12, 30, 64, 0.08);
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: 0 8px 28px rgba(15, 35, 60, 0.08);
 }
 
-/* 05. Micro-Perforated Acoustic Wool Felt (.tex-perforated-felt) */
+/* 05. Accent Panel (.tex-perforated-felt -> Restrained Primary Tinted Card) */
 .tex-perforated-felt {
-  background-color: #0f421e !important;
-  background-image:
-    radial-gradient(rgba(0, 0, 0, 0.45) 1.5px, transparent 1.5px),
-    radial-gradient(rgba(255, 255, 255, 0.08) 1.5px, transparent 1.5px);
-  background-size: 16px 16px, 16px 16px;
-  background-position: 0 0, 8px 8px;
-  border: 1.5px solid rgba(240, 200, 7, 0.28) !important;
+  background-color: var(--status-ok-bg) !important;
+  background-image: none !important;
+  border: 1px solid var(--status-ok-border) !important;
 }
 
-/* 06. Unglazed Terracotta & Diatomaceous Earth (.tex-terracotta) */
+/* 06. Caution Accent Panel (.tex-terracotta -> Restrained Warm Warning Card) */
 .tex-terracotta {
-  background-color: #852e10 !important;
-  background-image: radial-gradient(circle at 20% 30%, rgba(255, 255, 255, 0.10) 0%, transparent 60%);
-  border: 1.5px solid rgba(250, 177, 118, 0.32) !important;
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.15),
-    0 8px 24px rgba(56, 17, 5, 0.30);
+  background-color: var(--status-warn-bg) !important;
+  background-image: none !important;
+  border: 1px solid var(--status-warn-border) !important;
+  box-shadow: 0 6px 20px rgba(3, 10, 24, 0.14);
 }
 
-/* 07. Technical Drafting Blueprint Vellum (.tex-blueprint) */
+/* 07. Blueprint Grid Mesh (.tex-blueprint) — Monitor Viewport */
 .tex-blueprint {
-  background-color: #0a1830 !important;
+  background-color: var(--surface-inset) !important;
   background-image:
-    linear-gradient(rgba(59, 208, 216, 0.12) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(59, 208, 216, 0.12) 1px, transparent 1px);
+    linear-gradient(var(--signal-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--signal-grid) 1px, transparent 1px);
   background-size: 32px 32px, 32px 32px;
-  border: 1.5px solid rgba(59, 208, 216, 0.28) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 10px 30px rgba(8, 18, 38, 0.45);
+  border: 1px solid var(--border-strong) !important;
+  box-shadow: 0 8px 24px rgba(3, 10, 24, 0.25);
 }
 
 /* ── LUXURY ELEVATIONS & CHAMFERED HIGHLIGHTS ────────────────────────────── */
@@ -517,13 +680,12 @@ canvas *,
     0 10px 36px rgba(0, 0, 0, 0.45);
 }
 
-/* Luxury Gradient Text */
+/* Clinical Typography Highlight */
 .gradient-text-primary {
   background: linear-gradient(
     135deg,
-    #00B496 0%,
-    #1DB2BA 45%,
-    #3885F2 100%
+    #0D6E6B 0%,
+    #0F4C81 100%
   );
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -532,9 +694,8 @@ canvas *,
 .dark .gradient-text-primary {
   background: linear-gradient(
     135deg,
-    #00B496 0%,
-    #3BD0D8 45%,
-    #8BBCFC 100%
+    #2AB7AA 0%,
+    #60A5FA 100%
   );
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -545,12 +706,42 @@ canvas *,
   background: linear-gradient(
     135deg,
     #A6810E 0%,
-    #F0C807 50%,
-    #FEFBE4 100%
+    #F0C807 45%,
+    #FEFBE4 65%,
+    #A6810E 100%
   );
+  background-size: 220% auto;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
+  animation: ambient-gradient-flow 7s ease-in-out infinite;
+}
+
+.gradient-text-blue {
+  background: linear-gradient(
+    120deg,
+    #1D56B5 0%,
+    #0284C7 50%,
+    #0D6E6B 100%
+  );
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  animation: ambient-gradient-flow 6s ease-in-out infinite;
+}
+.dark .gradient-text-blue {
+  background: linear-gradient(
+    120deg,
+    #60A5FA 0%,
+    #38BDF8 50%,
+    #2DD4BF 100%
+  );
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  animation: ambient-gradient-flow 6s ease-in-out infinite;
 }
 
 /* Chamfered Luxury Gold Badge */
@@ -580,10 +771,13 @@ canvas *,
   padding: 1px;
   background: linear-gradient(
     135deg,
-    rgba(0, 180, 150, 0.40) 0%,
-    rgba(56, 133, 242, 0.20) 50%,
-    rgba(0, 180, 150, 0.40) 100%
+    rgba(29, 86, 181, 0.42) 0%,
+    rgba(14, 165, 233, 0.28) 40%,
+    rgba(13, 110, 107, 0.42) 75%,
+    rgba(29, 86, 181, 0.42) 100%
   );
+  background-size: 240% 240%;
+  animation: ambient-gradient-flow 8s ease-in-out infinite;
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -620,10 +814,156 @@ canvas *,
   to   { opacity: 1; }
 }
 
+@keyframes ambient-gradient-flow {
+  0%, 100% { background-position: 0% 50%; }
+  50%      { background-position: 100% 50%; }
+}
+
+@keyframes shimmer-sweep {
+  0%   { transform: translateX(-120%) skewX(-18deg); }
+  100% { transform: translateX(320%) skewX(-18deg); }
+}
+
+@keyframes radar-ping {
+  0%   { transform: scale(1);    opacity: 0.65; }
+  75%  { transform: scale(1.48); opacity: 0; }
+  100% { transform: scale(1.48); opacity: 0; }
+}
+
+@keyframes diagnostic-glow-blue {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(29, 86, 181, 0.16), 0 8px 26px -10px rgba(29, 86, 181, 0.20);
+  }
+  50% {
+    box-shadow: 0 0 0 1px rgba(2, 132, 199, 0.34), 0 10px 32px -8px rgba(2, 132, 199, 0.30);
+  }
+}
+
+@keyframes diagnostic-glow-ok {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(15, 118, 80, 0.18), 0 8px 26px -10px rgba(15, 118, 80, 0.18);
+  }
+  50% {
+    box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.34), 0 10px 32px -8px rgba(16, 185, 129, 0.28);
+  }
+}
+
+@keyframes spin-slow {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
 .animate-heartbeat    { animation: heartbeat 1.4s cubic-bezier(0.25, 1, 0.5, 1) infinite; }
 .animate-pulse-dot    { animation: pulse-dot 1.8s ease-in-out infinite; }
 .animate-slide-in-up  { animation: slide-in-up 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
 .animate-fade-in      { animation: fade-in 0.3s ease both; }
+.animate-spin-slow    { animation: spin-slow 8s linear infinite; }
+
+/* ── CLINICAL TELEMETRY ACTIVE SURFACES & PROGRESS SHIMMER ────────────────── */
+.diagnostic-card-analyzing {
+  position: relative;
+  overflow: hidden;
+  background-color: #F0F6FE;
+  background-image:
+    radial-gradient(circle at 8% 12%, rgba(2, 132, 199, 0.11), transparent 44%),
+    radial-gradient(circle at 96% 90%, rgba(29, 86, 181, 0.08), transparent 42%);
+  border-color: rgba(29, 86, 181, 0.30);
+  box-shadow: 0 0 0 1px rgba(29, 86, 181, 0.18), 0 8px 26px -10px rgba(29, 86, 181, 0.22);
+}
+.dark .diagnostic-card-analyzing {
+  background-color: #0F1E36;
+  background-image:
+    radial-gradient(circle at 8% 12%, rgba(56, 189, 248, 0.15), transparent 46%),
+    radial-gradient(circle at 96% 90%, rgba(59, 130, 246, 0.12), transparent 44%);
+  border-color: rgba(96, 165, 250, 0.36);
+  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.22), 0 8px 28px -10px rgba(59, 130, 246, 0.28);
+}
+
+.diagnostic-card-complete {
+  position: relative;
+  overflow: hidden;
+  background-color: #EFFBF5;
+  background-image:
+    radial-gradient(circle at 8% 12%, rgba(16, 185, 129, 0.12), transparent 44%),
+    radial-gradient(circle at 96% 90%, rgba(15, 118, 80, 0.08), transparent 42%);
+  border-color: rgba(15, 118, 80, 0.30);
+  box-shadow: 0 0 0 1px rgba(15, 118, 80, 0.18), 0 8px 26px -10px rgba(15, 118, 80, 0.20);
+}
+.dark .diagnostic-card-complete {
+  background-color: #0C231D;
+  background-image:
+    radial-gradient(circle at 8% 12%, rgba(52, 211, 153, 0.16), transparent 46%),
+    radial-gradient(circle at 96% 90%, rgba(16, 185, 129, 0.10), transparent 44%);
+  border-color: rgba(52, 211, 153, 0.34);
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.20), 0 8px 28px -10px rgba(16, 185, 129, 0.26);
+}
+
+.radar-ring {
+  position: relative;
+}
+.radar-ring::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 2px solid currentColor;
+  pointer-events: none;
+  animation: radar-ping 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.progress-shimmer > div {
+  position: relative;
+  overflow: hidden;
+}
+.progress-shimmer > div::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.42) 50%,
+    transparent 100%
+  );
+  animation: shimmer-sweep 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.progress-blue-fill > div {
+  background: linear-gradient(90deg, #1D56B5 0%, #2563EB 58%, #0284C7 100%);
+}
+.dark .progress-blue-fill > div {
+  background: linear-gradient(90deg, #2563EB 0%, #3B82F6 52%, #38BDF8 100%);
+}
+
+.progress-ok-fill > div {
+  background: linear-gradient(90deg, #0F7650 0%, #10B981 60%, #14B8A6 100%);
+}
+.dark .progress-ok-fill > div {
+  background: linear-gradient(90deg, #059669 0%, #34D399 58%, #2DD4BF 100%);
+}
+
+/* Subtle specular hover sheen for primary action buttons */
+button.bg-primary,
+a.bg-primary {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.16s ease, box-shadow 0.22s ease, background-color 0.18s ease;
+}
+button.bg-primary:hover:not(:disabled),
+a.bg-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--primary) 55%, transparent);
+}
+button.bg-primary:active:not(:disabled),
+a.bg-primary:active {
+  transform: translateY(0);
+}
+
+/* Subtle sapphire/teal interactive hover halo for cards across the site */
+.bg-card:hover {
+  border-color: color-mix(in srgb, var(--status-info) 24%, var(--border));
+}
 
 /* ── BASE & GLOBAL ELEMENT DECORATION ────────────────────────────────────── */
 @layer base {
@@ -641,46 +981,50 @@ canvas *,
     font-family: var(--font-display);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    transition: background-color 0.35s ease, color 0.25s ease;
+    transition: background-color 0.15s ease, color 0.15s ease;
   }
 
-  /* Smooth transition for all cards & surfaces */
+  /* Smooth transition for top-level cards (avoids expensive wildcard attribute selectors) */
   .glass-card,
   .luxury-card,
-  [class*="bg-card"],
-  [class*="bg-background"],
-  [class*="border-border"] {
-    transition:
-      background-color 0.35s ease,
-      border-color 0.3s ease,
-      box-shadow 0.3s ease;
-  }
-
-  /* Clean-Tech 3D Elevation & Chamfered Highlight for all cards */
-  [class*="bg-card"],
   .bg-card {
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      box-shadow 0.2s ease;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 18px rgba(0, 0, 0, 0.04);
   }
-  :root:not(.dark) [class*="bg-card"],
+  :root:not(.dark) .glass-card,
+  :root:not(.dark) .luxury-card,
   :root:not(.dark) .bg-card {
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 18px rgba(12, 30, 64, 0.04);
   }
 
-  /* Custom Clean-Tech Scrollbar */
+  /* Custom Clinical Scrollbar */
   ::-webkit-scrollbar        { width: 6px; height: 6px; }
   ::-webkit-scrollbar-track  { background: transparent; }
   ::-webkit-scrollbar-thumb  {
-    background: rgba(0, 180, 150, 0.25);
+    background: color-mix(in srgb, var(--primary) 28%, transparent);
     border-radius: 999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(0, 180, 150, 0.50);
+    background: color-mix(in srgb, var(--primary) 52%, transparent);
   }
 
   /* Focus Ring */
   :focus-visible {
     outline: 2px solid var(--color-ring);
     outline-offset: 2px;
+  }
+
+  /* Reduced-motion support for accessibility */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 
   #lovable-badge {
@@ -691,5 +1035,39 @@ canvas *,
 @layer base {
   html, body {
     overflow-x: hidden;
+  }
+}
+
+/* ── PRINT & CLINICAL REPORT STYLES ──────────────────────────────────────── */
+@media print {
+  @page {
+    margin: 12mm;
+    size: A4 portrait;
+  }
+
+  html,
+  body,
+  html.dark,
+  html.dark body {
+    background: #FFFFFF !important;
+    background-color: #FFFFFF !important;
+    background-image: none !important;
+    color: #0F233C !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  header,
+  footer,
+  .no-print,
+  [data-chatbot-root="true"] {
+    display: none !important;
+  }
+
+  .clinical-report-sheet {
+    background: #FFFFFF !important;
+    color: #0F233C !important;
+    box-shadow: none !important;
+    border-color: #CBD5E1 !important;
   }
 }

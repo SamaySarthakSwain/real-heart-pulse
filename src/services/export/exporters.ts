@@ -17,7 +17,17 @@ const COLUMNS = [
   "gyroZ",
 ] as const;
 
-const cell = (value: number | undefined) => (value === undefined ? "" : String(value));
+const escapeCsvFormula = (raw: string): string => {
+  // Prefix spreadsheet formula triggers to mitigate CSV formula injection
+  const guarded = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[",\n\r]/.test(guarded) ? `"${guarded.replace(/"/g, '""')}"` : guarded;
+};
+
+const cell = (value: number | string | undefined) => {
+  if (value === undefined) return "";
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
+  return escapeCsvFormula(value);
+};
 
 /** CSV of real recorded values only. Missing measurements stay empty — never zero-filled. */
 export function toCSV(rows: SessionRow[]): string {
@@ -79,6 +89,8 @@ export function downloadFile(filename: string, content: string, mime: string) {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
+  document.body.appendChild(anchor);
   anchor.click();
-  URL.revokeObjectURL(url);
+  document.body.removeChild(anchor);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }

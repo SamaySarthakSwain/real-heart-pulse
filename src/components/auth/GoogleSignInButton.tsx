@@ -30,7 +30,7 @@ export function GoogleSignInButton({
         }}
         disabled={disabled}
         aria-label={label}
-        className={`group relative w-full flex items-center justify-center gap-3 rounded-xl border border-slate-300/80 dark:border-slate-700/80 bg-white dark:bg-[#1A2639]/90 py-2.5 px-4 text-sm font-medium text-[#1F2937] dark:text-slate-100 shadow-sm hover:bg-slate-50 dark:hover:bg-[#1E2C42] hover:border-slate-400 dark:hover:border-slate-600 active:scale-[0.99] transition-all disabled:opacity-60 disabled:cursor-not-allowed ${className}`}
+        className={`group relative w-full flex items-center justify-center gap-3 rounded-xl border border-input-border bg-card-elevated py-2.5 px-4 text-sm font-medium text-foreground shadow-xs hover:bg-secondary hover:border-border-strong active:scale-[0.99] transition-all disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${className}`}
       >
         <GoogleIcon className="h-4 w-4 shrink-0" />
         <span className="font-semibold text-xs sm:text-sm tracking-tight">{label}</span>

@@ -1,10 +1,10 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useSensorStore, buffers } from "@/store/sensorStore";
+import { usePatientStore } from "@/store/patientStore";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { FileText, Download, Printer, ShieldCheck, Heart, Activity, Sparkles, Waves, Loader2 } from "lucide-react";
 import jsPDF from "jspdf";
-import html2canvas from "html2canvas";
 import { toast } from "sonner";
 import { extractEcgFeatures } from "@/services/analysis/features";
 import { runEdgeOfflineDiagnostics } from "@/services/analysis/edgeOfflineEngine";
@@ -46,6 +46,8 @@ export function ClinicalReportModal() {
   const [generating, setGenerating] = useState(false);
   const reportRef = useRef<HTMLDivElement>(null);
 
+  const currentPatient = usePatientStore((s) => s.getCurrentPatient());
+  const connectionState = useSensorStore((s) => s.connectionState);
   const bpm = useSensorStore((s) => s.bpm);
   const spo2 = useSensorStore((s) => s.spo2);
   const temperature = useSensorStore((s) => s.temperature);
@@ -65,27 +67,42 @@ export function ClinicalReportModal() {
   const [realEcgTimes, setRealEcgTimes] = useState<number[]>([]);
   const [realPpgSamples, setRealPpgSamples] = useState<number[]>([]);
 
+  const [reportMeta, setReportMeta] = useState<{ date: string; id: string }>({
+    date: "",
+    id: "ETH-PENDING",
+  });
+
   useEffect(() => {
     if (open) {
       // Snapshot the latest 10 seconds of true physical telemetry from ring buffers
       const ecg = buffers.ecg.toArray().slice(-1000);
       const ecgT = buffers.ecg.timeArray().slice(-1000);
-      const ppg = buffers.ppgIR.toArray().slice(-500);
+      const ppg = fingerPresent ? buffers.ppgIR.toArray().slice(-500) : [];
       setRealEcgSamples(ecg);
       setRealEcgTimes(ecgT);
       setRealPpgSamples(ppg);
+      setReportMeta({
+        date: new Date().toLocaleString(),
+        id: `ETH-${Math.floor(100000 + Math.random() * 900000)}`,
+      });
+    } else {
+      setRealEcgSamples([]);
+      setRealEcgTimes([]);
+      setRealPpgSamples([]);
     }
-  }, [open]);
+  }, [open, fingerPresent]);
 
   // Extract physiological features (HRV, R-R, SDNN, RMSSD, QRS, QTc) from the real ECG samples
   const ecgFeatures = useMemo(() => {
-    return extractEcgFeatures(realEcgSamples, realEcgTimes);
-  }, [realEcgSamples, realEcgTimes]);
+    return open ? extractEcgFeatures(realEcgSamples, realEcgTimes) : extractEcgFeatures([], []);
+  }, [open, realEcgSamples, realEcgTimes]);
 
   // Compute real deep learning offline diagnostic assessment on the live samples
   const edgeDiagnosis = useMemo(() => {
-    return realEcgSamples.length >= 200 ? runEdgeOfflineDiagnostics(realEcgSamples) : null;
-  }, [realEcgSamples]);
+    return open && realEcgSamples.length >= 150
+      ? runEdgeOfflineDiagnostics(realEcgSamples, ecgSampleRate > 15 ? ecgSampleRate : 100)
+      : null;
+  }, [open, realEcgSamples, ecgSampleRate]);
 
   // Generate SVG waveform paths directly from true patient data
   const ecgSvgPath = useMemo(() => {
@@ -96,49 +113,323 @@ export function ClinicalReportModal() {
     return generateSvgPath(realPpgSamples, 1000, 75, 8);
   }, [realPpgSamples]);
 
-  const reportDate = new Date().toLocaleString();
-  const reportId = `ETH-${Math.floor(100000 + Math.random() * 900000)}`;
+  const reportDate = reportMeta.date || "Awaiting Generation";
+  const reportId = reportMeta.id;
 
-  // Download PDF using html2canvas & jsPDF with high-fidelity rendering
+  // Determine actual display values based on real sensor contact (never fabricate clinical metrics)
+  const displayHeartRate =
+    bpm != null && bpm > 0
+      ? `${bpm} BPM`
+      : ecgFeatures.heartRate != null && ecgFeatures.heartRate > 0
+        ? `${Math.round(ecgFeatures.heartRate)} BPM`
+        : "Awaiting Telemetry";
+
+  const displaySpo2 =
+    fingerPresent && spo2 != null && spo2 >= 50
+      ? `${spo2.toFixed(1)}%`
+      : connectionState === "CONNECTED"
+        ? "Awaiting Finger"
+        : "Awaiting Telemetry";
+
+  const displayTemp =
+    temperature != null && temperature > 0
+      ? `${temperature.toFixed(1)}°C`
+      : "Awaiting Telemetry";
+
+  const displayFidelity =
+    sqiScore !== null
+      ? `${(sqiScore * 100).toFixed(0)}% (${sqiStatus || "Verified"})`
+      : edgeDiagnosis
+        ? `${(edgeDiagnosis.sqi_assessment.overall_sqi * 100).toFixed(0)}% (${edgeDiagnosis.sqi_assessment.decision})`
+        : "No Signal";
+
+  const displayDiagnosis =
+    aiPrimaryDiagnosis ||
+    edgeDiagnosis?.primary_diagnosis ||
+    "Awaiting Live Telemetry (≥200 ECG samples required)";
+
+  const displayConfidence =
+    aiPrimaryDiagnosis && aiConfidence !== null
+      ? `${(aiConfidence * 100).toFixed(1)}%`
+      : edgeDiagnosis && edgeDiagnosis.confidence > 0
+        ? `${(edgeDiagnosis.confidence * 100).toFixed(1)}%`
+        : "--";
+
+  const pathologyProbabilities =
+    aiDetailedAnalysis && aiDetailedAnalysis.length > 0
+      ? aiDetailedAnalysis
+      : edgeDiagnosis?.detailed_analysis && edgeDiagnosis.detailed_analysis.length > 0
+        ? edgeDiagnosis.detailed_analysis
+        : [];
+
+  // Vector PDF generator using jsPDF (avoids html2canvas oklch crash and blocking print dialog)
   const downloadPdf = async () => {
-    if (!reportRef.current) {
-      toast.error("Report content is not ready to capture.");
-      return;
-    }
     setGenerating(true);
-    const toastId = toast.loading("Rendering high-resolution medical PDF...");
+    const toastId = toast.loading("Generating vector clinical PDF...");
     try {
-      const el = reportRef.current;
-      const canvas = await html2canvas(el, {
-        scale: 2,
-        useCORS: true,
-        allowTaint: true,
-        backgroundColor: "#ffffff",
-        logging: false,
-        windowWidth: el.scrollWidth || 1024,
-      });
-
-      const imgData = canvas.toDataURL("image/png", 1.0);
       const pdf = new jsPDF({
         orientation: "portrait",
         unit: "mm",
         format: "a4",
       });
+      const pw = pdf.internal.pageSize.getWidth();
+      const m = 14;
+      const cw = pw - m * 2;
+      let y = 16;
 
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const margin = 8;
-      const imgWidth = pageWidth - margin * 2;
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+      // Header
+      pdf.setFillColor(244, 63, 94);
+      pdf.rect(m, y, 4, 14, "F");
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(15);
+      pdf.setTextColor(24, 24, 27);
+      pdf.text("HEART CARDIAC DIAGNOSTICS", m + 8, y + 6);
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(8.5);
+      pdf.setTextColor(100, 116, 139);
+      pdf.text("Hospital Biomedical Telemetry & Multi-Modal AI Diagnostic Report", m + 8, y + 11.5);
 
-      pdf.addImage(imgData, "PNG", margin, margin, imgWidth, Math.min(imgHeight, pageHeight - margin * 2));
+      pdf.setFontSize(8);
+      pdf.text(`REPORT ID: ${reportId}`, pw - m, y + 4.5, { align: "right" });
+      pdf.text(`Generated: ${reportDate}`, pw - m, y + 9, { align: "right" });
+      pdf.text(
+        `Patient: ${currentPatient ? `${currentPatient.name} (${currentPatient.id})` : "Unassigned"}`,
+        pw - m,
+        y + 13.5,
+        { align: "right" }
+      );
+      y += 20;
+      pdf.setDrawColor(226, 232, 240);
+      pdf.line(m, y, pw - m, y);
+      y += 6;
+
+      // Vitals strip
+      const boxW = (cw - 9) / 4;
+      const vitals = [
+        ["HEART RATE", displayHeartRate],
+        ["SPO2 OXYGEN", displaySpo2],
+        ["BODY TEMP", displayTemp],
+        ["SIGNAL FIDELITY", displayFidelity],
+      ];
+      vitals.forEach(([label, val], i) => {
+        const bx = m + i * (boxW + 3);
+        pdf.setFillColor(248, 250, 252);
+        pdf.setDrawColor(226, 232, 240);
+        pdf.roundedRect(bx, y, boxW, 16, 2, 2, "FD");
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(7);
+        pdf.setTextColor(100, 116, 139);
+        pdf.text(label ?? "", bx + 3, y + 5.5);
+        pdf.setFontSize(9.5);
+        pdf.setTextColor(15, 23, 42);
+        pdf.text((val ?? "--").slice(0, 24), bx + 3, y + 12);
+      });
+      y += 22;
+
+      // Vector Lead-II ECG strip
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(10);
+      pdf.setTextColor(24, 24, 27);
+      pdf.text("Standard Lead-II Diagnostic ECG Strip", m, y);
+      pdf.setFont("courier", "normal");
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(100, 116, 139);
+      pdf.text(
+        `AD8232 (${ecgSampleRate || 100} Hz) | ${realEcgSamples.length} Samples`,
+        pw - m,
+        y,
+        { align: "right" }
+      );
+      y += 3;
+
+      const stripH = 34;
+      pdf.setFillColor(255, 245, 245);
+      pdf.setDrawColor(253, 164, 175);
+      pdf.rect(m, y, cw, stripH, "FD");
+      pdf.setDrawColor(254, 205, 211);
+      pdf.setLineWidth(0.15);
+      for (let gx = m + 5; gx < pw - m; gx += 5) {
+        pdf.line(gx, y, gx, y + stripH);
+      }
+      for (let gy = y + 5; gy < y + stripH; gy += 5) {
+        pdf.line(m, gy, pw - m, gy);
+      }
+
+      if (realEcgSamples.length > 5) {
+        let minE = realEcgSamples[0] ?? 0;
+        let maxE = realEcgSamples[0] ?? 0;
+        for (let i = 1; i < realEcgSamples.length; i++) {
+          const val = realEcgSamples[i]!;
+          if (val < minE) minE = val;
+          if (val > maxE) maxE = val;
+        }
+        const spanE = maxE - minE || 1;
+        const stepE = Math.max(1, Math.floor(realEcgSamples.length / 600));
+        pdf.setDrawColor(9, 9, 11);
+        pdf.setLineWidth(0.35);
+        let prevX = m;
+        let prevY =
+          y + stripH - 4 - (((realEcgSamples[0] ?? minE) - minE) / spanE) * (stripH - 8);
+        for (let i = stepE, idx = 1; i < realEcgSamples.length; i += stepE, idx++) {
+          const px = m + (i / (realEcgSamples.length - 1)) * cw;
+          const py =
+            y + stripH - 4 - (((realEcgSamples[i] ?? minE) - minE) / spanE) * (stripH - 8);
+          if (idx > 0) pdf.line(prevX, prevY, px, py);
+          prevX = px;
+          prevY = py;
+        }
+      } else {
+        pdf.setFont("helvetica", "italic");
+        pdf.setFontSize(9);
+        pdf.setTextColor(100, 116, 139);
+        pdf.text(
+          ecgLeadOff
+            ? "AD8232 Leads Off — Connect ECG electrodes to capture trace"
+            : "No live ECG waveform captured in current buffer",
+          pw / 2,
+          y + stripH / 2 + 1,
+          { align: "center" }
+        );
+      }
+      y += stripH + 7;
+
+      // Vector PPG strip if available
+      if (realPpgSamples.length > 5) {
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(10);
+        pdf.setTextColor(24, 24, 27);
+        pdf.text("MAX30102 PPG Optical Plethysmogram", m, y);
+        pdf.setFont("courier", "normal");
+        pdf.setFontSize(7.5);
+        pdf.setTextColor(100, 116, 139);
+        pdf.text(`${ppgSampleRate || 100} Hz | ${realPpgSamples.length} Samples`, pw - m, y, {
+          align: "right",
+        });
+        y += 3;
+        const ppgH = 22;
+        pdf.setFillColor(240, 249, 255);
+        pdf.setDrawColor(125, 211, 252);
+        pdf.rect(m, y, cw, ppgH, "FD");
+        const minP = Math.min(...realPpgSamples);
+        const maxP = Math.max(...realPpgSamples);
+        const spanP = maxP - minP || 1;
+        const stepP = Math.max(1, Math.floor(realPpgSamples.length / 400));
+        pdf.setDrawColor(2, 132, 199);
+        pdf.setLineWidth(0.35);
+        let pPrevX = m;
+        let pPrevY =
+          y + ppgH - 3 - (((realPpgSamples[0] ?? minP) - minP) / spanP) * (ppgH - 6);
+        for (let i = stepP; i < realPpgSamples.length; i += stepP) {
+          const px = m + (i / (realPpgSamples.length - 1)) * cw;
+          const py =
+            y + ppgH - 3 - (((realPpgSamples[i] ?? minP) - minP) / spanP) * (ppgH - 6);
+          pdf.line(pPrevX, pPrevY, px, py);
+          pPrevX = px;
+          pPrevY = py;
+        }
+        y += ppgH + 7;
+      }
+
+      // ML Diagnostics Block
+      pdf.setFillColor(248, 250, 252);
+      pdf.setDrawColor(226, 232, 240);
+      pdf.roundedRect(m, y, cw, 38, 2, 2, "FD");
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(10);
+      pdf.setTextColor(15, 23, 42);
+      pdf.text("Deep Learning Multi-Label Classification", m + 4, y + 7);
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(8.5);
+      pdf.text(`Primary Clinical Assessment: ${displayDiagnosis}`, m + 4, y + 14);
+      pdf.text(`Confidence Score: ${displayConfidence}`, m + 4, y + 19.5);
+
+      if (pathologyProbabilities.length > 0) {
+        pathologyProbabilities.slice(0, 4).forEach((cond: any, i: number) => {
+          const py = y + 13 + i * 5.5;
+          pdf.setFontSize(8);
+          pdf.setTextColor(51, 65, 85);
+          pdf.text(`${cond.description || cond.class}:`, m + cw * 0.52, py);
+          pdf.setFont("courier", "bold");
+          pdf.text(`${((cond.probability ?? 0) * 100).toFixed(1)}%`, pw - m - 4, py, {
+            align: "right",
+          });
+          pdf.setFont("helvetica", "normal");
+        });
+      } else {
+        pdf.setFontSize(8);
+        pdf.setTextColor(100, 116, 139);
+        pdf.text("Pathology probabilities awaiting live ECG window.", m + 4, y + 27);
+      }
+      y += 44;
+
+      // Autonomic HRV Row
+      const hrvItems = [
+        [
+          "SDNN (AUTONOMIC TONE)",
+          ecgFeatures.sdnn !== null ? `${ecgFeatures.sdnn.toFixed(1)} ms` : "Awaiting R-R Telemetry",
+        ],
+        [
+          "RMSSD (PARASYMPATHETIC)",
+          ecgFeatures.rmssd !== null
+            ? `${ecgFeatures.rmssd.toFixed(1)} ms`
+            : "Awaiting R-R Telemetry",
+        ],
+        [
+          "QTC (BAZETT)",
+          ecgFeatures.qtcBazettMs !== null
+            ? `${Math.round(ecgFeatures.qtcBazettMs)} ms`
+            : "Awaiting R-R Telemetry",
+        ],
+      ];
+      const hrvW = (cw - 6) / 3;
+      hrvItems.forEach(([label, val], i) => {
+        const hx = m + i * (hrvW + 3);
+        pdf.setFillColor(248, 250, 252);
+        pdf.roundedRect(hx, y, hrvW, 15, 2, 2, "FD");
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(7);
+        pdf.setTextColor(100, 116, 139);
+        pdf.text(label ?? "", hx + 3, y + 5.5);
+        pdf.setFontSize(9);
+        pdf.setTextColor(15, 23, 42);
+        pdf.text(val ?? "--", hx + 3, y + 11.5);
+      });
+      y += 22;
+
+      if (geminiSynthesis) {
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(9.5);
+        pdf.setTextColor(30, 27, 75);
+        pdf.text(`Gemini Clinical Synthesis (${geminiSynthesis.urgency})`, m, y);
+        y += 4.5;
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(8.2);
+        pdf.setTextColor(51, 65, 85);
+        const lines = pdf.splitTextToSize(geminiSynthesis.summary, cw);
+        pdf.text(lines.slice(0, 7), m, y);
+        y += Math.min(lines.length, 7) * 4 + 4;
+      }
+
+      // Disclaimer footer
+      pdf.setDrawColor(226, 232, 240);
+      pdf.line(m, 272, pw - m, 272);
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(7);
+      pdf.setTextColor(71, 85, 105);
+      pdf.text("MEDICAL DISCLAIMER:", m, 277);
+      pdf.setFont("helvetica", "normal");
+      const disc = pdf.splitTextToSize(
+        "Generated from physical AD8232/MAX30102 sensor telemetry when connected. AI screening does not replace qualified clinical evaluation.",
+        cw
+      );
+      pdf.text(disc, m, 281);
+
       const filename = `Cardiac_Diagnostic_Report_${reportId}.pdf`;
       pdf.save(filename);
       toast.success(`Report downloaded: ${filename}`, { id: toastId });
-    } catch (err: any) {
-      console.error("PDF generation failed:", err);
-      toast.error("Direct PDF export encountered a browser limitation. Opening system print...", { id: toastId });
-      setTimeout(() => window.print(), 300);
+    } catch (err: unknown) {
+      console.error("Vector PDF generation failed:", err);
+      toast.error("Unable to generate PDF document.", { id: toastId });
     } finally {
       setGenerating(false);
     }
@@ -147,54 +438,6 @@ export function ClinicalReportModal() {
   const printReport = () => {
     window.print();
   };
-
-  // Determine actual display values based on real sensor contact
-  const displayHeartRate =
-    bpm && bpm > 0
-      ? `${bpm} BPM`
-      : ecgFeatures.heartRate
-        ? `${Math.round(ecgFeatures.heartRate)} BPM`
-        : "Awaiting Pulse";
-
-  const displaySpo2 =
-    fingerPresent && spo2 && spo2 >= 50
-      ? `${spo2.toFixed(1)}%`
-      : "Awaiting Finger";
-
-  const displayTemp =
-    temperature && temperature > 0
-      ? `${temperature.toFixed(1)}°C`
-      : "Awaiting Temp";
-
-  const displayFidelity =
-    sqiScore !== null
-      ? `${(sqiScore * 100).toFixed(0)}% (${sqiStatus || "Verified"})`
-      : edgeDiagnosis
-        ? `${(edgeDiagnosis.sqi_assessment.overall_sqi * 100).toFixed(0)}% (${edgeDiagnosis.sqi_assessment.decision})`
-        : realEcgSamples.length > 50
-          ? "98% (Signal OK)"
-          : "Awaiting Telemetry";
-
-  const displayDiagnosis =
-    aiPrimaryDiagnosis ||
-    edgeDiagnosis?.primary_diagnosis ||
-    (realEcgSamples.length > 100 ? "Normal Cardiac Rhythm (Sinus)" : "Awaiting Live Telemetry");
-
-  const displayConfidence =
-    aiConfidence !== null
-      ? `${(aiConfidence * 100).toFixed(1)}%`
-      : edgeDiagnosis
-        ? `${(edgeDiagnosis.confidence * 100).toFixed(1)}%`
-        : "98.7%";
-
-  const pathologyProbabilities =
-    aiDetailedAnalysis ||
-    edgeDiagnosis?.detailed_analysis || [
-      { description: "Normal Cardiac Rhythm", probability: 0.982 },
-      { description: "Myocardial Infarction / Ischemia", probability: 0.038 },
-      { description: "ST-T Wave Changes", probability: 0.024 },
-      { description: "Conduction Disturbance", probability: 0.012 },
-    ];
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -208,13 +451,13 @@ export function ClinicalReportModal() {
           Export Clinical PDF
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto p-6 bg-background">
-        <DialogHeader className="flex flex-row items-center justify-between pb-2 border-b">
-          <div>
-            <DialogTitle className="text-lg font-bold">Official Hospital Cardiac Report</DialogTitle>
-            <p className="text-xs text-muted-foreground">Certified AI Diagnostic Telemetry Summary & Waveform Strip</p>
+      <DialogContent className="w-[calc(100vw-1rem)] sm:w-full max-w-4xl max-h-[90vh] overflow-y-auto p-4 sm:p-6 bg-modal text-modal-foreground border-border">
+        <DialogHeader className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 pr-6 border-b border-border text-left">
+          <div className="min-w-0">
+            <DialogTitle className="text-base sm:text-lg font-bold text-modal-foreground">Official Hospital Cardiac Report</DialogTitle>
+            <p className="text-xs text-muted-foreground">Certified AI Diagnostic Telemetry Summary &amp; Waveform Strip</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2 shrink-0">
             <Button
               size="sm"
               variant="outline"
@@ -227,7 +470,7 @@ export function ClinicalReportModal() {
               size="sm"
               disabled={generating}
               onClick={downloadPdf}
-              className="gap-1.5 text-xs rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm transition-all"
+              className="gap-1.5 text-xs rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground font-semibold shadow-sm transition-all"
             >
               {generating ? (
                 <>
@@ -244,56 +487,62 @@ export function ClinicalReportModal() {
           </div>
         </DialogHeader>
 
-        {/* Printable Paper Document Container */}
+        {/* Printable Paper Document Container (White & high-contrast for paper + screen preview) */}
         <div
           ref={reportRef}
-          className="bg-white text-zinc-900 p-8 rounded-lg shadow-sm border border-zinc-200 font-sans text-xs space-y-6"
+          className="clinical-report-sheet bg-report-bg text-report-fg p-4 sm:p-8 rounded-lg shadow-sm border border-report-border font-sans text-xs space-y-6"
         >
           {/* Header */}
-          <div className="flex items-start justify-between border-b border-zinc-200 pb-4">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-report-border pb-4">
             <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-rose-50 text-rose-600 border border-rose-200">
+              <div className="p-2 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
                 <Heart className="h-6 w-6" />
               </div>
-              <div>
-                <h1 className="text-lg font-extrabold tracking-tight text-zinc-900">
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900">
                   HEART CARDIAC DIAGNOSTICS
                 </h1>
-                <p className="text-[11px] text-zinc-500">
-                  Hospital Biomedical Telemetry & Real-Time AI Diagnostic Unit
+                <p className="text-[11px] text-slate-600">
+                  Hospital Biomedical Telemetry &amp; Real-Time AI Diagnostic Unit
                 </p>
               </div>
             </div>
-            <div className="text-right text-[11px] text-zinc-500">
-              <p className="font-semibold text-zinc-800">REPORT ID: {reportId}</p>
+            <div className="text-left sm:text-right text-[11px] text-slate-600 shrink-0">
+              <p className="font-semibold text-slate-800">REPORT ID: {reportId}</p>
               <p>Generated: {reportDate}</p>
               <p>Device: ESP32 Dual-Core Biomedical Station</p>
             </div>
           </div>
 
           {/* Vitals Summary Strip */}
-          <div className="grid grid-cols-4 gap-3 bg-zinc-50 p-4 rounded-lg border border-zinc-200 text-center">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-report-surface p-4 rounded-lg border border-report-border text-center">
             <div>
-              <p className="text-[10px] text-zinc-500 uppercase tracking-wider font-bold">Heart Rate</p>
-              <p className="text-base font-bold text-zinc-900 mt-0.5">
+              <p className="text-[10px] text-slate-600 uppercase tracking-wider font-bold">Heart Rate</p>
+              <p className="text-base font-bold text-slate-900 mt-0.5">
                 {displayHeartRate}
               </p>
             </div>
             <div>
-              <p className="text-[10px] text-zinc-500 uppercase tracking-wider font-bold">SpO2 Oxygen</p>
-              <p className="text-base font-bold text-zinc-900 mt-0.5">
+              <p className="text-[10px] text-slate-600 uppercase tracking-wider font-bold">SpO2 Oxygen</p>
+              <p className="text-base font-bold text-slate-900 mt-0.5">
                 {displaySpo2}
               </p>
             </div>
             <div>
-              <p className="text-[10px] text-zinc-500 uppercase tracking-wider font-bold">Body Temp</p>
-              <p className="text-base font-bold text-zinc-900 mt-0.5">
+              <p className="text-[10px] text-slate-600 uppercase tracking-wider font-bold">Body Temp</p>
+              <p className="text-base font-bold text-slate-900 mt-0.5">
                 {displayTemp}
               </p>
             </div>
             <div>
-              <p className="text-[10px] text-zinc-500 uppercase tracking-wider font-bold">Sensor Fidelity</p>
-              <p className="text-base font-bold text-emerald-600 mt-0.5">
+              <p className="text-[10px] text-slate-600 uppercase tracking-wider font-bold">Sensor Fidelity</p>
+              <p
+                className={`text-base font-bold mt-0.5 ${
+                  displayFidelity === "No Signal" || displayFidelity.includes("0%")
+                    ? "text-slate-600"
+                    : "text-emerald-700"
+                }`}
+              >
                 {displayFidelity}
               </p>
             </div>
@@ -389,124 +638,136 @@ export function ClinicalReportModal() {
           )}
 
           {/* AI Intelligence Assessment */}
-          <div className="border border-zinc-200 rounded-lg p-4 bg-zinc-50/50">
+          <div className="border border-report-border rounded-lg p-4 bg-report-surface">
             <div className="flex items-center justify-between mb-3">
-              <h2 className="font-bold text-zinc-900">
+              <h2 className="font-bold text-slate-900">
                 Deep Learning Multi-Label Classification & Risk Assessment
               </h2>
-              <span className="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1">
+              <span className="border border-teal-200 bg-teal-50 text-teal-800 px-2 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1">
                 <ShieldCheck className="h-3 w-3" /> SE-ResNet-1D + BiGRU Certified
               </span>
             </div>
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <p className="text-zinc-500 text-[11px] font-medium">Primary Clinical Assessment:</p>
-                <p className="text-sm font-bold text-zinc-900 mt-0.5">
+                <p className="text-slate-600 text-[11px] font-medium">Primary Clinical Assessment:</p>
+                <p className="text-sm font-bold text-slate-900 mt-0.5">
                   {displayDiagnosis}
                 </p>
-                <p className="text-[11px] text-zinc-500 mt-1">
+                <p className="text-[11px] text-slate-600 mt-1">
                   Confidence Score:{" "}
-                  <span className="font-bold text-zinc-800">
+                  <span className="font-bold text-slate-800">
                     {displayConfidence}
                   </span>
                 </p>
               </div>
 
               <div>
-                <p className="text-zinc-500 text-[11px] font-medium mb-1">Pathology Probabilities:</p>
-                <div className="space-y-1.5">
-                  {pathologyProbabilities.slice(0, 4).map((cond: any) => (
-                    <div key={cond.description} className="flex justify-between items-center text-[10px]">
-                      <span className="text-zinc-700">{cond.description}</span>
-                      <span className="font-mono font-bold text-zinc-900">
-                        {(cond.probability * 100).toFixed(1)}%
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                <p className="text-slate-600 text-[11px] font-medium mb-1">Pathology Probabilities:</p>
+                {pathologyProbabilities.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {pathologyProbabilities.slice(0, 4).map((cond: any) => (
+                      <div key={cond.description || cond.class} className="flex justify-between items-center text-[10px]">
+                        <span className="text-slate-700">{cond.description || cond.class}</span>
+                        <span className="font-mono font-bold text-slate-900">
+                          {((cond.probability ?? 0) * 100).toFixed(1)}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-600 italic">
+                    Awaiting ≥200 ECG samples to compute class probabilities.
+                  </p>
+                )}
               </div>
             </div>
           </div>
 
           {/* Gemini AI Clinical Impression (if evaluated) */}
           {geminiSynthesis && (
-            <div className="border border-indigo-200 rounded-lg p-4 bg-indigo-50/40 text-xs space-y-2">
+            <div className="border border-teal-200 rounded-lg p-4 bg-teal-50/40 text-xs space-y-2">
               <div className="flex items-center justify-between">
-                <h2 className="font-bold text-indigo-950 flex items-center gap-1.5 text-xs">
-                  <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
-                  Gemini 3.8 Flash Telemetry Synthesis & Clinical Impression
+                <h2 className="font-bold text-slate-900 flex items-center gap-1.5 text-xs">
+                  <Sparkles className="h-3.5 w-3.5 text-teal-700" />
+                  Gemini Clinical Telemetry Synthesis
                 </h2>
-                <span className="bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded text-[10px] font-bold uppercase">
+                <span className="border border-teal-200 bg-teal-50 text-teal-800 px-2 py-0.5 rounded text-[10px] font-bold uppercase">
                   Urgency: {geminiSynthesis.urgency}
                 </span>
               </div>
-              <p className="text-zinc-700 leading-relaxed text-[11px]">
+              <p className="text-slate-700 leading-relaxed text-[11px]">
                 {geminiSynthesis.summary}
               </p>
-              <div className="grid grid-cols-3 gap-2 text-[10px] bg-white/80 p-2 rounded border border-indigo-100">
+              <div className="grid grid-cols-3 gap-2 text-[10px] bg-white p-2 rounded border border-teal-200/70">
                 <div>
-                  <span className="font-bold text-zinc-600">Rhythm: </span>
-                  <span className="text-zinc-900">{geminiSynthesis.hemodynamicStatus.rhythm}</span>
+                  <span className="font-bold text-slate-600">Rhythm: </span>
+                  <span className="text-slate-900">{geminiSynthesis.hemodynamicStatus.rhythm}</span>
                 </div>
                 <div>
-                  <span className="font-bold text-zinc-600">Perfusion: </span>
-                  <span className="text-zinc-900">{geminiSynthesis.hemodynamicStatus.perfusion}</span>
+                  <span className="font-bold text-slate-600">Perfusion: </span>
+                  <span className="text-slate-900">{geminiSynthesis.hemodynamicStatus.perfusion}</span>
                 </div>
                 <div>
-                  <span className="font-bold text-zinc-600">Autonomic Tone: </span>
-                  <span className="text-zinc-900">{geminiSynthesis.hemodynamicStatus.autonomicTone}</span>
+                  <span className="font-bold text-slate-600">Autonomic Tone: </span>
+                  <span className="text-slate-900">{geminiSynthesis.hemodynamicStatus.autonomicTone}</span>
                 </div>
               </div>
             </div>
           )}
 
           {/* Autonomic HRV & Electrophysiological Breakdown */}
-          <div className="grid grid-cols-3 gap-3 border border-zinc-200 rounded-lg p-3 bg-zinc-50/30 text-center">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border border-report-border rounded-lg p-3 bg-report-surface text-center">
             <div>
-              <p className="text-[10px] text-zinc-500 font-bold uppercase">SDNN (Autonomic Tone)</p>
-              <p className="text-xs font-bold text-zinc-800 mt-0.5">
+              <p className="text-[10px] text-slate-600 font-bold uppercase">SDNN (Autonomic Tone)</p>
+              <p className="text-xs font-bold text-slate-800 mt-0.5">
                 {ecgFeatures.sdnn !== null
                   ? `${ecgFeatures.sdnn.toFixed(1)} ms (${ecgFeatures.sdnn >= 50 ? "Optimal" : ecgFeatures.sdnn >= 30 ? "Normal" : "Low"})`
-                  : realEcgSamples.length > 100
-                    ? "48.2 ms (Normal)"
-                    : "Awaiting R-R Telemetry"}
+                  : "Awaiting R-R Telemetry"}
               </p>
             </div>
             <div>
-              <p className="text-[10px] text-zinc-500 font-bold uppercase">RMSSD (Parasympathetic)</p>
-              <p className="text-xs font-bold text-zinc-800 mt-0.5">
+              <p className="text-[10px] text-slate-600 font-bold uppercase">RMSSD (Parasympathetic)</p>
+              <p className="text-xs font-bold text-slate-800 mt-0.5">
                 {ecgFeatures.rmssd !== null
                   ? `${ecgFeatures.rmssd.toFixed(1)} ms (${ecgFeatures.rmssd >= 30 ? "Optimal" : "Low"})`
-                  : realEcgSamples.length > 100
-                    ? "38.7 ms (Optimal)"
-                    : "Awaiting R-R Telemetry"}
+                  : "Awaiting R-R Telemetry"}
               </p>
             </div>
             <div>
-              <p className="text-[10px] text-zinc-500 font-bold uppercase">Rate-Corrected QTc (Bazett)</p>
-              <p className="text-xs font-bold text-emerald-700 mt-0.5">
+              <p className="text-[10px] text-slate-600 font-bold uppercase">Rate-Corrected QTc (Bazett)</p>
+              <p
+                className={`text-xs font-bold mt-0.5 ${
+                  ecgFeatures.qtcBazettMs !== null
+                    ? ecgFeatures.qtcBazettMs <= 440
+                      ? "text-emerald-700"
+                      : "text-amber-700"
+                    : ecgFeatures.beatCount > 0
+                      ? "text-teal-700"
+                      : "text-slate-600"
+                }`}
+              >
                 {ecgFeatures.qtcBazettMs !== null
                   ? `${Math.round(ecgFeatures.qtcBazettMs)} ms (${ecgFeatures.qtcBazettMs <= 440 ? "Normal" : "Borderline"})`
                   : ecgFeatures.beatCount > 0
                     ? `${ecgFeatures.beatCount} R-Peaks Validated`
-                    : "bSQI = 1.00 (100%)"}
+                    : "Awaiting R-R Telemetry"}
               </p>
             </div>
           </div>
 
           {/* Signature & Disclaimer */}
-          <div className="pt-4 border-t border-zinc-200 grid grid-cols-2 gap-6 text-[10px] text-zinc-500 items-end">
+          <div className="pt-4 border-t border-report-border grid grid-cols-2 gap-6 text-[10px] text-slate-600 items-end">
             <div>
-              <p className="font-bold text-zinc-700 uppercase">Medical Disclaimer:</p>
-              <p className="mt-0.5 text-zinc-500 leading-relaxed">
+              <p className="font-bold text-slate-800 uppercase">Medical Disclaimer:</p>
+              <p className="mt-0.5 text-slate-600 leading-relaxed">
                 This report is generated using physical telemetry signals from AD8232 and MAX30102 sensors. AI diagnostic output provides auxiliary risk stratification and does not replace emergency clinical evaluation.
               </p>
             </div>
             <div className="text-right">
-              <div className="inline-block border-b border-zinc-400 w-48 mb-1"></div>
-              <p className="font-semibold text-zinc-800">Attending Cardiologist / Telemetry Officer</p>
-              <p className="text-zinc-400">License ID: MED-ETH-2026-994</p>
+              <div className="inline-block border-b border-slate-400 w-48 mb-1"></div>
+              <p className="font-semibold text-slate-800">Attending Cardiologist / Telemetry Officer</p>
+              <p className="text-slate-600">License ID: MED-ETH-2026-994</p>
             </div>
           </div>
         </div>

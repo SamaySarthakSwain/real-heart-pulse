@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useSensorStore } from "@/store/sensorStore";
 import { MedicalDisclaimer } from "@/components/dashboard/MedicalDisclaimer";
 import { Input } from "@/components/ui/input";
@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import {
+  DEFAULT_MODEL,
   getGeminiApiKey,
   setGeminiApiKey,
   testGeminiConnection,
@@ -42,19 +43,38 @@ export function SettingsPage() {
   const setSettings = useSensorStore((s) => s.setSettings);
   const connected = useSensorStore((s) => s.connectionState === "CONNECTED");
 
-  const [geminiKey, setLocalGeminiKey] = useState(getGeminiApiKey());
+  const [geminiKey, setLocalGeminiKey] = useState("");
   const [testingKey, setTestingKey] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
-  // Acoustic & Sweet Voice states
-  const [soundMuted, setSoundMuted] = useState(soundFx.getMuted());
-  const [voicePersonality, setVoicePersonality] = useState<VoicePersonality>(voiceController.getPersonality());
+  // Acoustic & Sweet Voice states (initialized on client mount to prevent SSR mismatch)
+  const [soundMuted, setSoundMuted] = useState(false);
+  const [voicePersonality, setVoicePersonality] = useState<VoicePersonality>(VOICE_PROFILES[0]!.id);
   const [isPlayingChime, setIsPlayingChime] = useState(false);
   const [isTestingVoice, setIsTestingVoice] = useState(false);
+  const mountedRef = useRef(true);
+  const chimeTimerRef = useRef<number | null>(null);
+  const voiceSafetyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    setLocalGeminiKey(getGeminiApiKey());
+    setSoundMuted(soundFx.getMuted());
+    setVoicePersonality(voiceController.getPersonality());
+    return () => {
+      mountedRef.current = false;
+      if (chimeTimerRef.current !== null) window.clearTimeout(chimeTimerRef.current);
+      if (voiceSafetyTimerRef.current !== null) window.clearTimeout(voiceSafetyTimerRef.current);
+    };
+  }, []);
 
   const handleSaveGeminiKey = () => {
-    setGeminiApiKey(geminiKey);
-    toast.success("Gemini API Key saved successfully");
+    try {
+      setGeminiApiKey(geminiKey);
+      toast.success("Gemini API Key saved successfully");
+    } catch {
+      toast.error("Unable to save API key to browser storage.");
+    }
   };
 
   const handleTestGeminiKey = async () => {
@@ -62,15 +82,25 @@ export function SettingsPage() {
     setTestResult(null);
     try {
       const res = await testGeminiConnection(geminiKey);
+      if (!mountedRef.current) return;
       setTestResult(res);
       if (res.success) {
-        setGeminiApiKey(geminiKey);
+        try {
+          setGeminiApiKey(geminiKey);
+        } catch {
+          /* ignore storage quota error */
+        }
         toast.success(res.message);
       } else {
         toast.error(res.message);
       }
+    } catch (err: any) {
+      if (!mountedRef.current) return;
+      const msg = err instanceof Error ? err.message : "Failed to test Gemini API key.";
+      setTestResult({ success: false, message: msg });
+      toast.error(msg);
     } finally {
-      setTestingKey(false);
+      if (mountedRef.current) setTestingKey(false);
     }
   };
 
@@ -184,7 +214,9 @@ export function SettingsPage() {
               step={500}
               value={settings.ecgBufferSize}
               onChange={(e) =>
-                setSettings({ ecgBufferSize: Math.max(500, Number(e.target.value) || 5000) })
+                setSettings({
+                  ecgBufferSize: Math.min(20000, Math.max(500, Number(e.target.value) || 5000)),
+                })
               }
               className="rounded-xl"
             />
@@ -204,7 +236,9 @@ export function SettingsPage() {
               step={500}
               value={settings.ppgBufferSize}
               onChange={(e) =>
-                setSettings({ ppgBufferSize: Math.max(500, Number(e.target.value) || 2500) })
+                setSettings({
+                  ppgBufferSize: Math.min(15000, Math.max(500, Number(e.target.value) || 2500)),
+                })
               }
               className="rounded-xl"
             />
@@ -225,14 +259,17 @@ export function SettingsPage() {
               value={settings.parser.plotterScaleBpm}
               onChange={(e) =>
                 setSettings({
-                  parser: { ...settings.parser, plotterScaleBpm: Number(e.target.value) || 1 },
+                  parser: {
+                    ...settings.parser,
+                    plotterScaleBpm: Math.min(10, Math.max(0.1, Number(e.target.value) || 1)),
+                  },
                 })
               }
               className="rounded-xl"
             />
             <p className="text-xs text-muted-foreground">
-              The reference SpO₂ sketch prints BPM/2 for the Serial Plotter. Use 1 if your firmware
-              prints true BPM.
+              Default is 1 (true BPM matching firmware.ino). Set to 2 only for legacy sketches that
+              print BPM/2 for the Arduino Serial Plotter.
             </p>
           </SettingGroup>
 
@@ -251,7 +288,10 @@ export function SettingsPage() {
               value={settings.parser.plotterScaleSpo2}
               onChange={(e) =>
                 setSettings({
-                  parser: { ...settings.parser, plotterScaleSpo2: Number(e.target.value) || 1 },
+                  parser: {
+                    ...settings.parser,
+                    plotterScaleSpo2: Math.min(10, Math.max(0.1, Number(e.target.value) || 1)),
+                  },
                 })
               }
               className="rounded-xl"
@@ -281,7 +321,7 @@ export function SettingsPage() {
       <section className="rounded-2xl border bg-card p-5 space-y-4">
         <div className="flex items-start justify-between">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 text-xl">
+            <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary text-xl">
               🎵
             </div>
             <div>
@@ -291,17 +331,17 @@ export function SettingsPage() {
               </p>
             </div>
           </div>
-          <span className="px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20">
+          <span className="px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-primary/12 text-primary border border-primary/25">
             Web Audio Studio
           </span>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 pt-1">
           {/* Sweet Chime Preview */}
-          <div className="p-4 rounded-xl border border-border bg-muted/20 space-y-3">
+          <div className="p-4 rounded-xl border border-border bg-surface-inset space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Music className="h-4 w-4 text-teal-500" />
+                <Music className="h-4 w-4 text-primary" />
                 <span className="text-xs font-semibold">Sweet Harmonic Chime</span>
               </div>
               <span className="text-[10px] text-muted-foreground font-mono">E Major 9th</span>
@@ -315,9 +355,12 @@ export function SettingsPage() {
                 setIsPlayingChime(true);
                 soundFx.playSweetChime();
                 toast.success("Playing sweet harmonic chime 🌸");
-                setTimeout(() => setIsPlayingChime(false), 1600);
+                if (chimeTimerRef.current !== null) window.clearTimeout(chimeTimerRef.current);
+                chimeTimerRef.current = window.setTimeout(() => {
+                  if (mountedRef.current) setIsPlayingChime(false);
+                }, 1600);
               }}
-              className="w-full rounded-xl text-xs gap-2 bg-gradient-to-r from-teal-500 to-emerald-600 text-white font-medium hover:opacity-95 shadow-sm"
+              className="w-full rounded-xl text-xs gap-2 bg-primary hover:bg-primary-hover text-primary-foreground font-medium shadow-xs"
             >
               <Music className={`h-3.5 w-3.5 ${isPlayingChime ? "animate-bounce" : ""}`} />
               <span>{isPlayingChime ? "Ringing Sweetly..." : "Play Sweet Chime 🌸"}</span>
@@ -325,14 +368,15 @@ export function SettingsPage() {
           </div>
 
           {/* Sound FX Mute Toggle */}
-          <div className="p-4 rounded-xl border border-border bg-muted/20 space-y-3">
+          <div className="p-4 rounded-xl border border-border bg-surface-inset space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Bell className="h-4 w-4 text-teal-500" />
+                <Bell className="h-4 w-4 text-primary" />
                 <span className="text-xs font-semibold">Tactile Acoustic Feedback</span>
               </div>
               <Switch
                 checked={!soundMuted}
+                aria-label="Toggle tactile acoustic feedback"
                 onCheckedChange={() => {
                   const m = soundFx.toggleMuted();
                   setSoundMuted(m);
@@ -363,7 +407,7 @@ export function SettingsPage() {
             <Label className="text-xs font-semibold tracking-wide uppercase text-muted-foreground">
               Sweet Neural Voice Personality
             </Label>
-            <span className="text-[10px] text-teal-600 dark:text-teal-400 font-medium">
+            <span className="text-[10px] text-primary font-medium">
               High-Fidelity Neural Ranking
             </span>
           </div>
@@ -380,8 +424,8 @@ export function SettingsPage() {
                 }}
                 className={`p-3 rounded-xl border text-left transition-all ${
                   voicePersonality === p.id
-                    ? "bg-teal-500/10 border-teal-500 text-teal-900 dark:text-teal-100 font-semibold shadow-sm"
-                    : "bg-card border-border text-muted-foreground hover:border-teal-500/40"
+                    ? "bg-nav-active-bg border-primary/50 text-nav-active-text font-semibold shadow-xs"
+                    : "bg-card border-border text-muted-foreground hover:border-border-strong"
                 }`}
               >
                 <div className="flex items-center gap-2 text-xs">
@@ -399,11 +443,24 @@ export function SettingsPage() {
               onClick={() => {
                 setIsTestingVoice(true);
                 soundFx.playSatisfyingPop();
-                voiceController.previewSweetVoice("en-US", () => setIsTestingVoice(false));
+                if (voiceSafetyTimerRef.current !== null) {
+                  window.clearTimeout(voiceSafetyTimerRef.current);
+                }
+                // Safety timeout guarantees button never stays stuck if SpeechSynthesis drops onend
+                voiceSafetyTimerRef.current = window.setTimeout(() => {
+                  if (mountedRef.current) setIsTestingVoice(false);
+                }, 10_000);
+                voiceController.previewSweetVoice("en-US", () => {
+                  if (voiceSafetyTimerRef.current !== null) {
+                    window.clearTimeout(voiceSafetyTimerRef.current);
+                    voiceSafetyTimerRef.current = null;
+                  }
+                  if (mountedRef.current) setIsTestingVoice(false);
+                });
                 toast.info("Speaking with sweet neural voice...");
               }}
               disabled={isTestingVoice}
-              className="rounded-xl text-xs gap-2 bg-teal-600 hover:bg-teal-500 text-white font-medium shadow-sm"
+              className="rounded-xl text-xs gap-2 bg-primary hover:bg-primary-hover text-primary-foreground font-medium shadow-xs"
             >
               <Play className="h-3.5 w-3.5 fill-current" />
               <span>{isTestingVoice ? "Speaking Comfortably..." : "Test Sweet Voice 🗣️"}</span>
@@ -425,11 +482,11 @@ export function SettingsPage() {
                   Google Gemini API Configuration
                 </h2>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/30">
-                  gemini-3.5-flash-lite
+                  {DEFAULT_MODEL}
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Powers the Gemini Cardiology Copilot, real-time clinical telemetry synthesis, and multimodal ECG vision diagnostics. Automatically connected.
+                Powers the Gemini Cardiology Copilot, real-time clinical telemetry synthesis, and multimodal ECG vision diagnostics. Configure your own Google AI Studio API key below.
               </p>
             </div>
           </div>
@@ -488,6 +545,21 @@ export function SettingsPage() {
                 </>
               )}
             </Button>
+            {geminiKey && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setLocalGeminiKey("");
+                  setGeminiApiKey("");
+                  setTestResult(null);
+                  toast.info("Gemini API Key cleared from local storage.");
+                }}
+                className="rounded-xl text-xs text-muted-foreground hover:text-destructive"
+              >
+                Clear
+              </Button>
+            )}
           </div>
         </div>
 
@@ -495,8 +567,8 @@ export function SettingsPage() {
           <div
             className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
               testResult.success
-                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-                : "bg-destructive/10 border-destructive/30 text-destructive"
+                ? "bg-status-ok-bg border-status-ok-border text-status-ok"
+                : "bg-status-critical-bg border-status-critical-border text-status-critical"
             }`}
           >
             {testResult.success ? (

@@ -44,27 +44,27 @@ const URGENCY_STYLES: Record<
 > = {
   ROUTINE: {
     label: "ROUTINE MONITORING",
-    badge: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
-    border: "border-emerald-500/30",
-    bg: "bg-emerald-500/5",
+    badge: "bg-status-ok-bg text-status-ok border border-status-ok-border",
+    border: "border-status-ok-border",
+    bg: "bg-status-ok-bg",
   },
   ATTENTION_NEEDED: {
     label: "ATTENTION RECOMMENDED",
-    badge: "bg-amber-500/20 text-amber-400 border-amber-500/30",
-    border: "border-amber-500/30",
-    bg: "bg-amber-500/5",
+    badge: "bg-status-warn-bg text-status-warn border border-status-warn-border",
+    border: "border-status-warn-border",
+    bg: "bg-status-warn-bg",
   },
   URGENT: {
     label: "URGENT CLINICAL REVIEW",
-    badge: "bg-orange-500/20 text-orange-400 border-orange-500/30",
-    border: "border-orange-500/30",
-    bg: "bg-orange-500/5",
+    badge: "bg-status-warn-bg text-status-warn border border-status-warn-border",
+    border: "border-status-warn-border",
+    bg: "bg-status-warn-bg",
   },
   CRITICAL: {
     label: "CRITICAL RED FLAG",
-    badge: "bg-rose-500/20 text-rose-400 border-rose-500/30 animate-pulse",
-    border: "border-rose-500/50",
-    bg: "bg-rose-500/10",
+    badge: "bg-status-critical-bg text-status-critical border border-status-critical-border animate-pulse",
+    border: "border-status-critical-border",
+    bg: "bg-status-critical-bg",
   },
 };
 
@@ -75,7 +75,32 @@ const QUICK_PROMPTS = [
   "What questions should I ask my cardiologist?",
 ];
 
+function renderFormattedText(text: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return (
+        <strong key={i} className="font-semibold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code key={i} className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <span key={i}>{part}</span>;
+  });
+}
+
 export function GeminiCopilotPanel() {
+  const connectionState = useSensorStore((s) => s.connectionState);
+  const ecgSamples = useSensorStore((s) => s.ecgSamples);
+  const isConnected = connectionState === "CONNECTED";
+
   // Synthesis state
   const [synthesizing, setSynthesizing] = useState(false);
   const synthesis = useSensorStore((s) => s.geminiSynthesis);
@@ -86,7 +111,7 @@ export function GeminiCopilotPanel() {
     {
       id: "initial-msg",
       role: "model",
-      text: "Hello! I am your **Gemini Cardiology Copilot** powered by `gemini-3.5-flash-lite`. I am actively monitoring your patient profile and live ESP32 telemetry (AD8232 ECG Lead-II, MAX30102 PPG SpO₂/BPM, and temperature). How can I assist with your cardiac assessment today?",
+      text: "Hello! I am your **Gemini Cardiology Copilot**. I have access to your patient profile and will synthesize live ESP32 telemetry (AD8232 ECG Lead-II, MAX30102 PPG SpO2/BPM, and temperature) whenever sensors are streaming. How can I assist with your cardiac assessment today?",
       timestamp: Date.now(),
     },
   ]);
@@ -94,6 +119,17 @@ export function GeminiCopilotPanel() {
   const [sendingChat, setSendingChat] = useState(false);
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const sendingChatRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   // Vision state
   const [analyzingVision, setAnalyzingVision] = useState(false);
@@ -151,16 +187,34 @@ export function GeminiCopilotPanel() {
         qtcFridericiaMs: analysis.ecg.qtcFridericiaMs,
         prIntervalMs: analysis.ecg.prIntervalMs,
         stressIndex: analysis.ecg.stressIndex,
-        subjectState: analysis.restingLikely ? "Resting" : ((s.motionMagnitude ?? 0) > 0.3 ? "Active Motion" : "Resting"),
+        subjectState:
+          analysis.restingLikely === null
+            ? "Unknown (no motion data)"
+            : analysis.restingLikely
+              ? "Resting"
+              : "Active Motion",
       },
       dlDiagnosis: {
-        primary_diagnosis: s.aiPrimaryDiagnosis || "Normal Sinus Rhythm",
-        confidence: s.aiConfidence || 0.98,
+        primary_diagnosis:
+          s.aiPrimaryDiagnosis ||
+          (s.connectionState === "CONNECTED" || buffers.ecg.size > 0
+            ? "Awaiting neural rhythm classification"
+            : "Hardware disconnected — no live ECG classification"),
+        confidence: s.aiPrimaryDiagnosis ? (s.aiConfidence ?? 0) : 0,
         detailed_analysis: s.aiDetailedAnalysis || undefined,
         sqi_assessment: {
-          overall_sqi: s.sqiScore || 0.95,
-          decision: s.sqiStatus || "Optimal",
-          message: "High fidelity telemetry",
+          overall_sqi: s.sqiScore ?? 0,
+          decision:
+            s.sqiStatus ||
+            (s.connectionState === "CONNECTED"
+              ? "Awaiting signal window"
+              : "Hardware Disconnected"),
+          message:
+            s.sqiScore != null && s.sqiScore > 0
+              ? `Measured signal quality ${(s.sqiScore * 100).toFixed(0)}%`
+              : s.connectionState === "CONNECTED"
+                ? "Acquiring initial signal window"
+                : "No live hardware stream connected",
         },
       },
       patient: currentPatient
@@ -178,15 +232,32 @@ export function GeminiCopilotPanel() {
   };
 
   const handleRunSynthesis = async () => {
+    const s = useSensorStore.getState();
+    const hasTelemetry =
+      s.connectionState === "CONNECTED" ||
+      buffers.ecg.size >= 10 ||
+      s.bpm != null ||
+      s.spo2 != null;
+    if (!hasTelemetry) {
+      toast.error(
+        "No live or buffered telemetry available. Connect your sensor hardware before generating a clinical impression."
+      );
+      return;
+    }
+
     setSynthesizing(true);
     try {
       const payload = getPayload();
       const result = await generateClinicalSynthesis(payload);
       setSynthesis(result);
-      toast.success("Clinical Telemetry Synthesis updated!");
-    } catch (err: any) {
+      if (result.modelUsed === "local-clinical-engine") {
+        toast.info("Generated via local clinical telemetry engine (configure Gemini key in Settings for cloud synthesis).");
+      } else {
+        toast.success("Clinical Telemetry Synthesis updated!");
+      }
+    } catch (err: unknown) {
       console.warn("Synthesis generation issue:", err);
-      toast.error("Unable to update synthesis. Re-evaluating telemetry...");
+      toast.error("Unable to update synthesis right now.");
     } finally {
       setSynthesizing(false);
     }
@@ -194,7 +265,8 @@ export function GeminiCopilotPanel() {
 
   const handleSendChat = async (textToSend?: string) => {
     const text = textToSend || chatInput;
-    if (!text.trim()) return;
+    if (!text.trim() || sendingChatRef.current) return;
+    sendingChatRef.current = true;
 
     const userMsg: CopilotChatMessage = {
       id: `user-${Date.now()}`,
@@ -203,49 +275,62 @@ export function GeminiCopilotPanel() {
       timestamp: Date.now(),
     };
 
-    const newHistory = [...chatMessages, userMsg];
-    setChatMessages(newHistory);
+    const priorHistory = chatMessages;
+    setChatMessages((prev) => [...prev, userMsg]);
     if (!textToSend) setChatInput("");
     setSendingChat(true);
 
     try {
       const payload = getPayload();
-      const telemetryContext = `Patient: ${payload.patient?.name || "Patient"} (${payload.patient?.age || 58}y, ${payload.patient?.gender || "Male"}, Condition: ${payload.patient?.condition || "None"}).
-Meds: ${payload.patient?.medications?.join(", ") || "None"}
+      const fmt = (v: number | null | undefined, d = 1, unit = "") =>
+        v != null && Number.isFinite(v) ? `${v.toFixed(d)}${unit}` : "--";
+      const telemetryContext = `Patient: ${payload.patient?.name || "Patient"} (${payload.patient?.age ?? "Unknown"}y, ${payload.patient?.gender || "Unknown"}, Condition: ${payload.patient?.condition || "Not documented"}).
+Meds: ${payload.patient?.medications?.join(", ") || "None documented"}
 Current Hardware Telemetry:
 - Heart Rate: ${payload.vitals.bpm ?? "--"} BPM
-- SpO2: ${payload.vitals.spo2 != null ? `${payload.vitals.spo2.toFixed(1)}%` : "--"}
-- Temperature: ${payload.vitals.temperature != null ? `${payload.vitals.temperature.toFixed(1)}°C` : "--"}
-- ST-Deviation: ${payload.ecgFeatures.stDeviation != null ? `${(payload.ecgFeatures.stDeviation * 100).toFixed(1)}%` : "--"}
-- RMSSD (HRV): ${payload.ecgFeatures.rmssd != null ? `${payload.ecgFeatures.rmssd.toFixed(1)} ms` : "--"}
-- SDNN: ${payload.ecgFeatures.sdnn != null ? `${payload.ecgFeatures.sdnn.toFixed(1)} ms` : "--"}
-- QRS Duration: ${payload.ecgFeatures.qrsDuration != null ? `${payload.ecgFeatures.qrsDuration.toFixed(1)} ms` : "--"}
-- Primary DL Diagnosis: ${payload.dlDiagnosis?.primary_diagnosis || "Normal"} (${payload.dlDiagnosis?.confidence != null ? `${(payload.dlDiagnosis.confidence * 100).toFixed(0)}%` : "--"})`;
+- SpO2: ${fmt(payload.vitals.spo2, 1, "%")}
+- Temperature: ${fmt(payload.vitals.temperature, 1, "°C")}
+- ST-Deviation: ${payload.ecgFeatures.stDeviation != null && Number.isFinite(payload.ecgFeatures.stDeviation) ? `${(payload.ecgFeatures.stDeviation * 100).toFixed(1)}%` : "--"}
+- RMSSD (HRV): ${fmt(payload.ecgFeatures.rmssd, 1, " ms")}
+- SDNN: ${fmt(payload.ecgFeatures.sdnn, 1, " ms")}
+- QRS Duration: ${fmt(payload.ecgFeatures.qrsDuration, 1, " ms")}
+- Primary DL Diagnosis: ${payload.dlDiagnosis?.primary_diagnosis || "Not available"} (${payload.dlDiagnosis?.confidence != null && Number.isFinite(payload.dlDiagnosis.confidence) ? `${(payload.dlDiagnosis.confidence * 100).toFixed(0)}%` : "--"})`;
 
-      const responseText = await sendCopilotChatMessage(newHistory, userMsg.text, telemetryContext);
+      const responseText = await sendCopilotChatMessage(priorHistory, userMsg.text, telemetryContext);
+      if (!mountedRef.current) return;
       const modelMsg: CopilotChatMessage = {
         id: `model-${Date.now()}`,
         role: "model",
         text: responseText,
         timestamp: Date.now(),
       };
-      setChatMessages([...newHistory, modelMsg]);
+      setChatMessages((prev) => [...prev, modelMsg]);
     } catch (err: any) {
       console.warn("Chat response issue:", err);
+      if (!mountedRef.current) return;
       const errorMsg: CopilotChatMessage = {
         id: `err-${Date.now()}`,
         role: "model",
-        text: "I was unable to retrieve a cloud response at this moment, but your continuous Lead-II telemetry and vitals remain monitored.",
+        text: isConnected
+          ? "I was unable to retrieve a cloud response at this moment, though your active telemetry stream continues updating locally."
+          : "I could not reach the Gemini cloud service right now. Configure a valid Gemini API key in Settings to enable live AI Q&A.",
         timestamp: Date.now(),
       };
-      setChatMessages([...newHistory, errorMsg]);
+      setChatMessages((prev) => [...prev, errorMsg]);
     } finally {
-      setSendingChat(false);
+      sendingChatRef.current = false;
+      if (mountedRef.current) setSendingChat(false);
     }
   };
 
   const handleCaptureLiveEcg = () => {
     const ecgSamples = buffers.ecg.toArray().slice(-1000);
+    if (ecgSamples.length < 10) {
+      toast.error(
+        "No live ECG samples in buffer. Connect hardware and record a Lead-II trace before capturing."
+      );
+      return;
+    }
     const canvas = document.createElement("canvas");
     canvas.width = 1000;
     canvas.height = 300;
@@ -288,35 +373,42 @@ Current Hardware Telemetry:
       ctx.stroke();
     }
 
-    // Header label
+    // Header label using actual measured sample rate
+    const liveFs = useSensorStore.getState().ecgSampleRate;
+    const rateLabel = liveFs > 0 ? `${liveFs.toFixed(0)} Hz` : "unmeasured Hz";
     ctx.font = "bold 12px sans-serif";
     ctx.fillStyle = "#881337";
-    ctx.fillText("HEART TELEMETRY | LEAD-II (100 Hz, 25 mm/s, 10 mm/mV)", 15, 20);
+    ctx.fillText(`HEART TELEMETRY | LEAD-II (${rateLabel}, 25 mm/s, 10 mm/mV)`, 15, 20);
 
-    // Draw ECG waveform
+    // Draw ECG waveform (filtering non-finite values safely without spread overflow)
     ctx.strokeStyle = "#09090b";
     ctx.lineWidth = 2.0;
     ctx.beginPath();
 
     const baselineY = canvas.height / 2;
-    if (ecgSamples.length > 0) {
-      const minVal = Math.min(...ecgSamples);
-      const maxVal = Math.max(...ecgSamples);
-      const range = maxVal - minVal || 1;
-
-      for (let i = 0; i < ecgSamples.length; i++) {
-        const x = (i / (ecgSamples.length - 1)) * canvas.width;
-        // Invert Y because canvas Y increases downwards
-        const sampleVal = ecgSamples[i] ?? minVal;
-        const norm = (sampleVal - minVal) / range;
-        const y = baselineY + (0.5 - norm) * (canvas.height * 0.7);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+    const finiteSamples = ecgSamples.filter((v) => Number.isFinite(v));
+    if (finiteSamples.length > 0) {
+      let minVal = finiteSamples[0]!;
+      let maxVal = finiteSamples[0]!;
+      for (let i = 1; i < finiteSamples.length; i++) {
+        const v = finiteSamples[i]!;
+        if (v < minVal) minVal = v;
+        if (v > maxVal) maxVal = v;
       }
-    } else {
-      // Synthetic baseline if no buffer
-      ctx.moveTo(0, baselineY);
-      ctx.lineTo(canvas.width, baselineY);
+      const range = maxVal - minVal;
+
+      if (range === 0) {
+        ctx.moveTo(0, baselineY);
+        ctx.lineTo(canvas.width, baselineY);
+      } else {
+        for (let i = 0; i < finiteSamples.length; i++) {
+          const x = (i / Math.max(1, finiteSamples.length - 1)) * canvas.width;
+          const norm = ((finiteSamples[i] ?? minVal) - minVal) / range;
+          const y = baselineY + (0.5 - norm) * (canvas.height * 0.7);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+      }
     }
     ctx.stroke();
 
@@ -328,7 +420,16 @@ Current Hardware Telemetry:
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("Please upload a valid image file (PNG, JPG, WEBP).");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error("Image file is too large (max 10 MB).");
+      return;
+    }
     const reader = new FileReader();
     reader.onload = (event) => {
       const dataUrl = event.target?.result as string;
@@ -336,6 +437,8 @@ Current Hardware Telemetry:
       setVisionResult(null);
       toast.info(`Loaded "${file.name}" for ECG Vision analysis.`);
     };
+    reader.onerror = () => toast.error("Failed to read image file.");
+    reader.onabort = () => toast.error("Image reading was cancelled.");
     reader.readAsDataURL(file);
   };
 
@@ -348,39 +451,53 @@ Current Hardware Telemetry:
     setAnalyzingVision(true);
     try {
       const payload = getPayload();
-      const contextStr = `Patient: ${payload.patient?.name || "Patient"}, ${payload.patient?.age || 58}y, Meds: ${payload.patient?.medications?.join(", ") || "None"}. Current BPM: ${payload.vitals.bpm || "--"}, SpO2: ${payload.vitals.spo2 || "--"}%`;
-      const result = await analyzeEcgWaveformVision(visionImage, "image/png", contextStr);
+      const mimeMatch = visionImage.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
+      const mimeType = mimeMatch?.[1] || "image/png";
+      const contextStr = `Patient: ${payload.patient?.name || "Patient"}, ${payload.patient?.age ?? "Unknown"}y, Meds: ${payload.patient?.medications?.join(", ") || "None documented"}. Current BPM: ${payload.vitals.bpm ?? "--"}, SpO2: ${payload.vitals.spo2 ?? "--"}%`;
+      const result = await analyzeEcgWaveformVision(visionImage, mimeType, contextStr);
+      if (!mountedRef.current) return;
       setVisionResult(result);
-      toast.success("Multimodal ECG rhythm analysis complete!");
+      if (result.modelUsed === "offline-unavailable") {
+        toast.info("Cloud Vision requires a Gemini API key in Settings. Showing local guidance.");
+      } else {
+        toast.success("Multimodal ECG rhythm analysis complete!");
+      }
     } catch (err: any) {
       console.warn("Vision analysis error:", err);
-      toast.error("Vision analysis failed. Please try capturing a fresh strip.");
+      if (mountedRef.current) toast.error("Vision analysis failed. Please try capturing a fresh strip.");
     } finally {
-      setAnalyzingVision(false);
+      if (mountedRef.current) setAnalyzingVision(false);
     }
   };
 
-  const copyToClipboard = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
-    toast.success("Copied to clipboard");
+  const copyToClipboard = async (text: string, id: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        if (mountedRef.current) setCopiedId(null);
+      }, 2000);
+      toast.success("Copied to clipboard");
+    } catch {
+      toast.error("Unable to access clipboard. Please copy manually.");
+    }
   };
 
   return (
     <div className="rounded-2xl border border-primary/20 bg-card shadow-sm overflow-hidden animate-fade-in">
       {/* ── Copilot Header Banner ─────────────────────────────────────── */}
-      <div className="bg-gradient-to-r from-primary/15 via-primary/5 to-transparent p-5 border-b border-border flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-md ring-2 ring-primary/20">
+      <div className="bg-gradient-to-r from-primary/15 via-primary/5 to-transparent p-4 sm:p-5 border-b border-border flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-md ring-2 ring-primary/20">
             <Sparkles className="h-6 w-6 animate-pulse" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-bold text-foreground">
                 Gemini Cardiology Copilot & Telemetry Intelligence
               </h2>
-              <Badge variant="outline" className="text-[10px] bg-primary/10 text-primary border-primary/30">
+              <Badge variant="outline" className="text-[10px] bg-primary/10 text-primary border-primary/30 shrink-0">
                 gemini-3.5-flash-lite
               </Badge>
             </div>
@@ -391,9 +508,23 @@ Current Hardware Telemetry:
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-primary/20 bg-primary/5 text-primary text-xs font-semibold shadow-xs">
+          <div
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold shadow-xs ${
+              isConnected
+                ? "border-status-ok-border bg-status-ok-bg text-status-ok"
+                : ecgSamples > 0
+                  ? "border-primary/25 bg-primary/10 text-primary"
+                  : "border-border bg-surface-inset text-muted-foreground"
+            }`}
+          >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>AI Telemetry Active</span>
+            <span>
+              {isConnected
+                ? "Live Telemetry Active"
+                : ecgSamples > 0
+                  ? "Buffered Telemetry Ready"
+                  : "Standby — No Live Stream"}
+            </span>
           </div>
         </div>
       </div>
@@ -401,7 +532,7 @@ Current Hardware Telemetry:
       {/* ── Main Tab Navigation ───────────────────────────────────────── */}
       <Tabs defaultValue="synthesis" className="w-full">
         <div className="px-5 pt-3 border-b border-border bg-muted/20">
-          <TabsList className="bg-muted/60 p-1 rounded-xl">
+          <TabsList className="bg-muted/60 p-1 rounded-xl flex-wrap h-auto gap-1">
             <TabsTrigger value="synthesis" className="rounded-lg text-xs font-semibold gap-1.5 data-[state=active]:bg-background data-[state=active]:shadow-sm">
               <Stethoscope className="h-3.5 w-3.5 text-primary" />
               Clinical Synthesis
@@ -457,7 +588,7 @@ Current Hardware Telemetry:
                   No Clinical Impression Generated Yet
                 </h3>
                 <p className="text-xs text-muted-foreground max-w-md mx-auto mt-1">
-                  Click the button above to run Gemini 3.8 Flash on your active telemetry stream. Gemini will synthesize the ECG waveform, heart rate variability (HRV), oxygen saturation, and clinical conditions into an actionable diagnostic impression.
+                  Click the button above when live or buffered sensor telemetry is available. Gemini will synthesize the ECG waveform, heart rate variability (HRV), oxygen saturation, and clinical conditions into an actionable diagnostic impression.
                 </p>
               </div>
             </div>
@@ -465,14 +596,14 @@ Current Hardware Telemetry:
             <div className="space-y-5 animate-fade-in">
               {/* Urgency & Hemodynamics Banner */}
               <div
-                className={`p-4 rounded-xl border ${URGENCY_STYLES[synthesis.urgency].border} ${URGENCY_STYLES[synthesis.urgency].bg} space-y-3`}
+                className={`p-4 rounded-xl border ${(URGENCY_STYLES[synthesis.urgency] ?? URGENCY_STYLES.ROUTINE).border} ${(URGENCY_STYLES[synthesis.urgency] ?? URGENCY_STYLES.ROUTINE).bg} space-y-3`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span
-                      className={`text-xs px-2.5 py-1 rounded-md font-bold uppercase tracking-wider ${URGENCY_STYLES[synthesis.urgency].badge}`}
+                      className={`text-xs px-2.5 py-1 rounded-md font-bold uppercase tracking-wider ${(URGENCY_STYLES[synthesis.urgency] ?? URGENCY_STYLES.ROUTINE).badge}`}
                     >
-                      {URGENCY_STYLES[synthesis.urgency].label}
+                      {(URGENCY_STYLES[synthesis.urgency] ?? URGENCY_STYLES.ROUTINE).label}
                     </span>
                     <span className="text-xs text-muted-foreground font-mono">
                       Evaluated at {synthesis.timestamp}
@@ -485,7 +616,7 @@ Current Hardware Telemetry:
                     className="h-7 text-xs gap-1 text-muted-foreground hover:text-foreground"
                   >
                     {copiedId === "summary" ? (
-                      <Check className="h-3 w-3 text-emerald-500" />
+                      <Check className="h-3 w-3 text-status-ok" />
                     ) : (
                       <Copy className="h-3 w-3" />
                     )}
@@ -548,7 +679,7 @@ Current Hardware Telemetry:
                       const isExpanded = expandedInsights[idx];
                       return (
                         <div
-                          key={insight.marker}
+                          key={`${insight.marker}-${idx}`}
                           className="rounded-xl border border-border bg-card p-3 space-y-2 hover:border-primary/40 transition-colors"
                         >
                           <div className="flex items-start justify-between gap-2">
@@ -563,6 +694,7 @@ Current Hardware Telemetry:
                             <Button
                               size="sm"
                               variant="ghost"
+                              aria-label={isExpanded ? `Collapse ${insight.marker} details` : `Expand ${insight.marker} details`}
                               onClick={() =>
                                 setExpandedInsights((prev) => ({
                                   ...prev,
@@ -609,20 +741,20 @@ Current Hardware Telemetry:
                     Differential Diagnoses
                   </h3>
                   <ul className="space-y-2">
-                    {synthesis.differentialDiagnoses.map((diff) => (
+                    {synthesis.differentialDiagnoses.map((diff, idx) => (
                       <li
-                        key={diff.condition}
+                        key={`${diff.condition}-${idx}`}
                         className="bg-muted/30 p-2.5 rounded-lg border border-border text-xs space-y-1"
                       >
                         <div className="flex items-center justify-between">
                           <span className="font-semibold text-foreground">{diff.condition}</span>
                           <span
-                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
                               diff.likelihood === "High"
-                                ? "bg-rose-500/20 text-rose-400"
+                                ? "bg-status-critical-bg text-status-critical border-status-critical-border"
                                 : diff.likelihood === "Moderate"
-                                ? "bg-amber-500/20 text-amber-400"
-                                : "bg-emerald-500/20 text-emerald-400"
+                                ? "bg-status-warn-bg text-status-warn border-status-warn-border"
+                                : "bg-status-ok-bg text-status-ok border-status-ok-border"
                             }`}
                           >
                             {diff.likelihood} Likelihood
@@ -637,15 +769,15 @@ Current Hardware Telemetry:
                 {/* Emergency Red Flags & Doctor Questions */}
                 <div className="space-y-4">
                   {synthesis.emergencyRedFlags.length > 0 && (
-                    <div className="rounded-xl border border-rose-500/30 bg-rose-500/5 p-4 space-y-2">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-rose-500 flex items-center gap-1.5">
+                    <div className="rounded-xl border border-status-critical-border bg-status-critical-bg p-4 space-y-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-status-critical flex items-center gap-1.5">
                         <ShieldAlert className="h-3.5 w-3.5" />
                         Critical Red Flags to Watch
                       </h3>
                       <ul className="space-y-1 text-xs text-foreground/90">
                         {synthesis.emergencyRedFlags.map((flag, i) => (
                           <li key={i} className="flex items-start gap-1.5 text-[11px]">
-                            <span className="text-rose-500 mt-0.5">•</span>
+                            <span className="text-status-critical mt-0.5">•</span>
                             <span>{flag}</span>
                           </li>
                         ))}
@@ -683,6 +815,7 @@ Current Hardware Telemetry:
             {QUICK_PROMPTS.map((prompt) => (
               <button
                 key={prompt}
+                type="button"
                 disabled={sendingChat}
                 onClick={() => handleSendChat(prompt)}
                 className="text-[11px] px-2.5 py-1 rounded-full border border-border bg-muted/40 hover:bg-muted text-foreground transition-colors"
@@ -713,12 +846,12 @@ Current Hardware Telemetry:
                 >
                   <div className="flex items-center justify-between gap-3 text-[10px] opacity-70 mb-1">
                     <span className="font-semibold">
-                      {msg.role === "user" ? "You" : "Gemini 3.8 Flash"}
+                      {msg.role === "user" ? "You" : "Gemini Copilot"}
                     </span>
                     <span>{new Date(msg.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
                   </div>
                   <div className="whitespace-pre-wrap leading-relaxed text-xs">
-                    {msg.text}
+                    {renderFormattedText(msg.text)}
                   </div>
                 </div>
               </div>
@@ -771,7 +904,7 @@ Current Hardware Telemetry:
                 Capture the live 10-second ECG telemetry strip or upload a hospital paper rhythm strip photo.
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -782,6 +915,7 @@ Current Hardware Telemetry:
               <Button
                 variant="outline"
                 size="sm"
+                disabled={analyzingVision}
                 onClick={() => fileInputRef.current?.click()}
                 className="gap-1.5 text-xs rounded-xl"
               >
@@ -790,6 +924,7 @@ Current Hardware Telemetry:
               </Button>
               <Button
                 size="sm"
+                disabled={analyzingVision}
                 onClick={handleCaptureLiveEcg}
                 className="gap-1.5 text-xs rounded-xl bg-primary text-primary-foreground font-semibold shadow-sm"
               >
@@ -802,7 +937,7 @@ Current Hardware Telemetry:
           {/* Image Preview & Action */}
           {visionImage ? (
             <div className="space-y-4">
-              <div className="rounded-xl border border-rose-200 overflow-hidden relative shadow-sm max-h-56 bg-zinc-950 flex items-center justify-center">
+              <div className="rounded-xl border border-status-critical-border overflow-hidden relative shadow-sm max-h-56 bg-surface-inset flex items-center justify-center">
                 <img
                   src={visionImage}
                   alt="ECG Rhythm Strip for Analysis"
@@ -844,7 +979,7 @@ Current Hardware Telemetry:
                           {visionResult.estimatedRateBpm} BPM
                         </span>{" "}
                         | Quality:{" "}
-                        <span className="text-emerald-500 font-semibold">
+                        <span className="text-status-ok font-semibold">
                           {visionResult.imageQualityScore}
                         </span>
                       </p>

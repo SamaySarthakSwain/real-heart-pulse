@@ -1,0 +1,44 @@
+{
+  "classes": [
+    "NORM",
+    "MI",
+    "STTC",
+    "CD",
+    "HYP"
+  ],
+  "temperatures": [
+    0.64499,
+    0.53889,
+    0.60633,
+    0.55165,
+    0.55776
+  ],
+  "biases": [
+    -1.29714,
+    -0.73058,
+    -1.06353,
+    -1.23804,
+    -1.34505
+  ],
+  "optimal_thresholds": {
+    "NORM": 0.35,
+    "MI": 0.32,
+    "STTC": 0.24,
+    "CD": 0.37,
+    "HYP": 0.2
+  },
+  "mondrian_95_cutoffs": [
+    0.2417,
+    0.0865,
+    0.093,
+    0.0623,
+    0.05
+  ],
+  "seed_weights": [
+    "ptbxl_v2_student_lead2_seed42.pt",
+    "ptbxl_v2_student_lead2_seed137.pt",
+    "ptbxl_v2_student_lead2_seed2026.pt"
+  ],
+  "teacher_12lead_fold10_macro_roc": 0.9215,
+  "teacher_12lead_fold10_macro_pr": 0.803
+}

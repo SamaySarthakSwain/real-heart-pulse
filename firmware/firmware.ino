@@ -67,6 +67,7 @@ const char* WIFI_SSID     = "Samay_S24";
 const char* WIFI_PASSWORD = "8327780375";
 
 const bool ENABLE_WIFI = true;
+bool webSocketStarted = false;
 
 WebSocketsServer webSocket(81);
 
@@ -135,8 +136,11 @@ Adafruit_SSD1306 display(
 MAX30105 sensor;
 
 bool max30102Ready = false;
+bool oledReady = false;
 
 bool fingerPresent = false;
+uint8_t fingerLostCount = 0;
+const uint8_t FINGER_LOST_THRESHOLD = 15; // ~600ms debounce at 25 sps before resetting Maxim buffer
 
 // ------------------------------------------------
 // MAX30102 configuration
@@ -205,12 +209,12 @@ uint8_t bpmHistoryCount = 0;
 
 const float MIN_VALID_BPM = 45.0;
 
-const float MAX_VALID_BPM = 110.0;
+const float MAX_VALID_BPM = 180.0;
 
 // Maximum allowed sudden jump between
 // consecutive valid algorithm results.
 
-const float MAX_BPM_CHANGE = 25.0;
+const float MAX_BPM_CHANGE = 45.0;
 
 // ================================================================
 // STABLE SPO2
@@ -857,10 +861,16 @@ void updateMAX30102()
 
   sensor.check();
 
+  // Cap FIFO drain per loop iteration so ECG/WebSocket always get CPU time
+  const uint8_t MAX_SAMPLES_PER_LOOP = 4;
+  uint8_t processedSamples = 0;
+
   while (
-    sensor.available()
+    sensor.available() &&
+    processedSamples < MAX_SAMPLES_PER_LOOP
   )
   {
+    processedSamples++;
     // ------------------------------------------------
     // CORRECT CHANNEL ASSIGNMENT
     // ------------------------------------------------
@@ -875,25 +885,35 @@ void updateMAX30102()
     // FINGER DETECTION
     // ------------------------------------------------
 
+    // Support both normal MAX30102 boards (IR high) and swapped-channel boards (RED high)
     if (
-      ir < FINGER_THRESHOLD
+      ir < FINGER_THRESHOLD &&
+      red < 2500
     )
     {
-      if (
-        fingerPresent
-      )
+      // Debounce single-sample dips so light shifts never wipe the 100-sample Maxim buffer
+      if (fingerPresent)
       {
+        fingerLostCount++;
+        if (fingerLostCount < FINGER_LOST_THRESHOLD)
+        {
+          sensor.nextSample();
+          continue;
+        }
         Serial.println(
           "Finger removed."
         );
       }
 
+      fingerLostCount = 0;
       resetMAXState();
 
       sensor.nextSample();
 
       continue;
     }
+
+    fingerLostCount = 0;
 
     // ------------------------------------------------
     // FINGER PRESENT
@@ -980,6 +1000,8 @@ void updateMAX30102()
       }
 
       bufferIndex = 75;
+      sensor.nextSample();
+      break; // Yield to ECG/BMI/WebSocket after running Maxim HR/SpO2 algorithm
     }
 
     sensor.nextSample();
@@ -1122,55 +1144,77 @@ void updateBMI323()
   lastBMIRead =
     millis();
 
+  float ax = 0.0f, ay = 0.0f, az = 0.0f;
+  float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+
   bool accelOK =
     imu.readAccel(
-      accelX,
-      accelY,
-      accelZ
+      ax,
+      ay,
+      az
     );
 
   bool gyroOK =
     imu.readGyro(
-      gyroX,
-      gyroY,
-      gyroZ
+      gx,
+      gy,
+      gz
     );
 
   if (
     !accelOK ||
-    !gyroOK
+    !gyroOK ||
+    !isfinite(ax) || !isfinite(ay) || !isfinite(az) ||
+    !isfinite(gx) || !isfinite(gy) || !isfinite(gz)
   )
   {
     return;
   }
 
+  accelX = ax;
+  accelY = ay;
+  accelZ = az;
+  gyroX = gx;
+  gyroY = gy;
+  gyroZ = gz;
+
   // ------------------------------------------------
   // ACCELERATION MAGNITUDE
   // ------------------------------------------------
 
-  accelMagnitude =
+  float aMag =
     sqrt(
       accelX * accelX +
       accelY * accelY +
       accelZ * accelZ
     );
 
+  if (isfinite(aMag))
+  {
+    accelMagnitude = aMag;
+  }
+
   // ------------------------------------------------
   // GYROSCOPE MAGNITUDE
   // ------------------------------------------------
 
-  gyroMagnitude =
+  float gMag =
     sqrt(
       gyroX * gyroX +
       gyroY * gyroY +
       gyroZ * gyroZ
     );
 
+  if (isfinite(gMag))
+  {
+    gyroMagnitude = gMag;
+  }
+
   // ------------------------------------------------
   // PITCH
   // ------------------------------------------------
 
-  pitchDeg =
+  float pDeg =
     atan2(
       accelX,
       sqrt(
@@ -1181,11 +1225,16 @@ void updateBMI323()
     * 180.0 /
     PI;
 
+  if (isfinite(pDeg))
+  {
+    pitchDeg = pDeg;
+  }
+
   // ------------------------------------------------
   // ROLL
   // ------------------------------------------------
 
-  rollDeg =
+  float rDeg =
     atan2(
       accelY,
       sqrt(
@@ -1196,6 +1245,11 @@ void updateBMI323()
     * 180.0 /
     PI;
 
+  if (isfinite(rDeg))
+  {
+    rollDeg = rDeg;
+  }
+
   // ------------------------------------------------
   // BMI TEMPERATURE
   // ------------------------------------------------
@@ -1203,7 +1257,8 @@ void updateBMI323()
   float temp;
 
   if (
-    imu.getTemperature(temp)
+    imu.getTemperature(temp) &&
+    isfinite(temp)
   )
   {
     bmiTemperature =
@@ -1683,6 +1738,11 @@ void renderBMIPage()
 
 void updateDisplay()
 {
+  if (!oledReady)
+  {
+    return;
+  }
+
   if (
     millis() -
     lastPageChange >=
@@ -1746,159 +1806,46 @@ void sendDashboardPacket()
   lastSerialSend =
     millis();
 
-  String packet = "";
-  packet.reserve(256);
+  // Format packet on the stack (zero heap churn / fragmentation)
+  char packet[384];
+  int ecgOut = ecgLeadsOff ? 0 : ecgValue;
+  unsigned long irOut = (fingerPresent && bufferIndex > 0) ? (unsigned long)irBuffer[bufferIndex - 1] : 0UL;
+  unsigned long redOut = (fingerPresent && bufferIndex > 0) ? (unsigned long)redBuffer[bufferIndex - 1] : 0UL;
+  float bpmOut = (fingerPresent && bpm >= MIN_VALID_BPM && bpm <= MAX_VALID_BPM) ? bpm : 0.0f;
+  float spo2Out = (fingerPresent && spo2 >= 70 && spo2 <= 100) ? spo2 : 0.0f;
 
-  // ------------------------------------------------
-  // ECG
-  // ------------------------------------------------
-  packet += "ECG:";
-  if (ecgLeadsOff)
-  {
-    packet += "0";
-  }
-  else
-  {
-    packet += String(ecgValue);
-  }
-
-  // ------------------------------------------------
-  // PPG IR (only transmit when finger is present)
-  // ------------------------------------------------
-  packet += ", IR_Signal:";
-  if (fingerPresent && bufferIndex > 0)
-  {
-    packet += String(irBuffer[bufferIndex - 1]);
-  }
-  else
-  {
-    packet += "0";
-  }
-
-  // ------------------------------------------------
-  // PPG RED (only transmit when finger is present)
-  // ------------------------------------------------
-  packet += ", Red_Signal:";
-  if (fingerPresent && bufferIndex > 0)
-  {
-    packet += String(redBuffer[bufferIndex - 1]);
-  }
-  else
-  {
-    packet += "0";
-  }
-
-  // ------------------------------------------------
-  // FINGER
-  // ------------------------------------------------
-  packet += ", Finger:";
-  packet += (fingerPresent ? "1" : "0");
-
-  // ------------------------------------------------
-  // RAW HR FROM MAXIM
-  // ------------------------------------------------
-  packet += ", HR_Raw:";
-  packet += String(algorithmHR);
-
-  // ------------------------------------------------
-  // HR VALID
-  // ------------------------------------------------
-  packet += ", HR_Valid:";
-  packet += String(algorithmHRValid);
-
-  // ------------------------------------------------
-  // FILTERED BPM
-  // ------------------------------------------------
-  packet += ", BPM:";
-  if (fingerPresent && bpm >= MIN_VALID_BPM && bpm <= MAX_VALID_BPM)
-  {
-    packet += String(bpm, 1);
-  }
-  else
-  {
-    packet += "0";
-  }
-
-  // ------------------------------------------------
-  // RAW SPO2
-  // ------------------------------------------------
-  packet += ", SpO2_Raw:";
-  packet += String(algorithmSpO2);
-
-  // ------------------------------------------------
-  // SPO2 VALID
-  // ------------------------------------------------
-  packet += ", SpO2_Valid:";
-  packet += String(algorithmSpO2Valid);
-
-  // ------------------------------------------------
-  // FILTERED SPO2
-  // ------------------------------------------------
-  packet += ", SpO2:";
-  if (fingerPresent && spo2 >= 70 && spo2 <= 100)
-  {
-    packet += String(spo2, 1);
-  }
-  else
-  {
-    packet += "0";
-  }
-
-  // ------------------------------------------------
-  // BMI ACCELEROMETER
-  // ------------------------------------------------
-  packet += ", BMI_AX:";
-  packet += String(accelX, 2);
-  packet += ", BMI_AY:";
-  packet += String(accelY, 2);
-  packet += ", BMI_AZ:";
-  packet += String(accelZ, 2);
-
-  // ------------------------------------------------
-  // BMI GYROSCOPE
-  // ------------------------------------------------
-  packet += ", BMI_GX:";
-  packet += String(gyroX, 1);
-  packet += ", BMI_GY:";
-  packet += String(gyroY, 1);
-  packet += ", BMI_GZ:";
-  packet += String(gyroZ, 1);
-
-  // ------------------------------------------------
-  // ACCEL MAGNITUDE
-  // ------------------------------------------------
-  packet += ", AccMag:";
-  packet += String(accelMagnitude, 2);
-
-  // ------------------------------------------------
-  // LM35
-  // ------------------------------------------------
-  packet += ", LM35:";
-  packet += String(temperatureC, 1);
-
-  // ------------------------------------------------
-  // BMI TEMPERATURE
-  // ------------------------------------------------
-  packet += ", BMI_Temp:";
-  packet += String(bmiTemperature, 1);
-
-  // ------------------------------------------------
-  // MOTION
-  // ------------------------------------------------
-  packet += ", Motion:";
-  packet += motionState;
-
-  // ------------------------------------------------
-  // ECG LEADS
-  // ------------------------------------------------
-  packet += ", LeadsOff:";
-  packet += (ecgLeadsOff ? "1" : "0");
+  snprintf(
+    packet,
+    sizeof(packet),
+    "ECG:%d, IR_Signal:%lu, Red_Signal:%lu, Finger:%d, HR_Raw:%ld, HR_Valid:%d, BPM:%.1f, SpO2_Raw:%ld, SpO2_Valid:%d, SpO2:%.1f, BMI_AX:%.2f, BMI_AY:%.2f, BMI_AZ:%.2f, BMI_GX:%.1f, BMI_GY:%.1f, BMI_GZ:%.1f, AccMag:%.2f, LM35:%.1f, BMI_Temp:%.1f, Motion:%s, LeadsOff:%d",
+    ecgOut,
+    irOut,
+    redOut,
+    fingerPresent ? 1 : 0,
+    (long)algorithmHR,
+    (int)algorithmHRValid,
+    bpmOut,
+    (long)algorithmSpO2,
+    (int)algorithmSpO2Valid,
+    spo2Out,
+    accelX,
+    accelY,
+    accelZ,
+    gyroX,
+    gyroY,
+    gyroZ,
+    accelMagnitude,
+    temperatureC,
+    bmiTemperature,
+    motionState.c_str(),
+    ecgLeadsOff ? 1 : 0
+  );
 
   // Output to Serial Monitor / Web Serial
   Serial.println(packet);
 
-  // Broadcast over WebSocket if WiFi is connected
-  if (ENABLE_WIFI && WiFi.status() == WL_CONNECTED)
+  // Broadcast over WebSocket only when at least one client is actually connected
+  if (ENABLE_WIFI && webSocketStarted && WiFi.status() == WL_CONNECTED && webSocket.connectedClients() > 0)
   {
     webSocket.broadcastTXT(packet);
   }
@@ -2090,6 +2037,16 @@ void setup()
     12
   );
 
+  analogSetPinAttenuation(
+    ECG_OUTPUT_PIN,
+    ADC_11db
+  );
+
+  analogSetPinAttenuation(
+    LM35_PIN,
+    ADC_11db
+  );
+
   // ------------------------------------------------
   // I2C
   // ------------------------------------------------
@@ -2102,6 +2059,8 @@ void setup()
   Wire.setClock(
     400000
   );
+
+  Wire.setTimeOut(50);
 
   // ------------------------------------------------
   // I2C SCAN
@@ -2117,52 +2076,49 @@ void setup()
     "Initializing OLED..."
   );
 
-  if (
-    !display.begin(
-      SSD1306_SWITCHCAPVCC,
-      SCREEN_ADDRESS
-    )
-  )
+  oledReady = display.begin(
+    SSD1306_SWITCHCAPVCC,
+    SCREEN_ADDRESS
+  );
+
+  if (!oledReady)
   {
     Serial.println(
-      "SSD1306 allocation failed!"
+      "SSD1306 allocation failed! Continuing without OLED."
+    );
+  }
+  else
+  {
+    display.clearDisplay();
+
+    display.setTextColor(
+      SSD1306_WHITE
     );
 
-    while (1)
-    {
-      delay(10);
-    }
+    display.setTextSize(1);
+
+    display.setCursor(
+      10,
+      20
+    );
+
+    display.println(
+      "Health Monitor"
+    );
+
+    display.setCursor(
+      10,
+      35
+    );
+
+    display.println(
+      "Starting..."
+    );
+
+    display.display();
+
+    delay(500);
   }
-
-  display.clearDisplay();
-
-  display.setTextColor(
-    SSD1306_WHITE
-  );
-
-  display.setTextSize(1);
-
-  display.setCursor(
-    10,
-    20
-  );
-
-  display.println(
-    "Health Monitor"
-  );
-
-  display.setCursor(
-    10,
-    35
-  );
-
-  display.println(
-    "Starting..."
-  );
-
-  display.display();
-
-  delay(500);
 
   // ------------------------------------------------
   // BMI323
@@ -2181,34 +2137,30 @@ void setup()
     !max30102Ready
   )
   {
-    display.clearDisplay();
-
-    display.setTextSize(2);
-
-    display.setCursor(
-      0,
-      10
+    Serial.println(
+      "MAX30102 not ready! Continuing with ECG/BMI/LM35 telemetry."
     );
 
-    display.println(
-      "MAX30102"
-    );
-
-    display.println(
-      "ERROR!"
-    );
-
-    display.display();
-
-    while (1)
+    if (oledReady)
     {
-      updateECG();
+      display.clearDisplay();
 
-      updateBMI323();
+      display.setTextSize(2);
 
-      updateLM35();
+      display.setCursor(
+        0,
+        10
+      );
 
-      delay(1);
+      display.println(
+        "MAX30102"
+      );
+
+      display.println(
+        "ERROR!"
+      );
+
+      display.display();
     }
   }
 
@@ -2230,7 +2182,8 @@ void setup()
     false;
 
   // ------------------------------------------------
-  // WIFI & WEBSOCKET SETUP
+  // NON-BLOCKING WIFI & WEBSOCKET SETUP
+  // Starts Wi-Fi in background so USB Serial streams immediately (<1s)!
   // ------------------------------------------------
 
   if (ENABLE_WIFI)
@@ -2239,34 +2192,8 @@ void setup()
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
     Serial.println();
-    Serial.print("WiFi connecting to: ");
+    Serial.print("WiFi connecting in background to: ");
     Serial.println(WIFI_SSID);
-
-    unsigned long start = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - start < 10000)
-    {
-      delay(300);
-      Serial.print(".");
-    }
-    Serial.println();
-
-    if (WiFi.status() == WL_CONNECTED)
-    {
-      Serial.print("WiFi Connected! IP: ");
-      Serial.println(WiFi.localIP());
-
-      Serial.print("WebSocket: ws://");
-      Serial.print(WiFi.localIP());
-      Serial.println(":81");
-
-      webSocket.begin();
-      webSocket.onEvent(webSocketEvent);
-    }
-    else
-    {
-      Serial.println("WiFi connection FAILED / TIMED OUT");
-      Serial.println("Running USB Serial only.");
-    }
   }
 
   // ------------------------------------------------
@@ -2325,15 +2252,22 @@ void setup()
 void loop()
 {
   // ------------------------------------------------
-  // WEBSOCKET SERVICE
+  // NON-BLOCKING WIFI & WEBSOCKET SERVICE
   // ------------------------------------------------
 
-  if (
-    ENABLE_WIFI &&
-    WiFi.status() ==
-    WL_CONNECTED
-  )
+  if (ENABLE_WIFI && WiFi.status() == WL_CONNECTED)
   {
+    if (!webSocketStarted)
+    {
+      webSocketStarted = true;
+      Serial.print("WiFi Connected! IP: ");
+      Serial.println(WiFi.localIP());
+      Serial.print("WebSocket: ws://");
+      Serial.print(WiFi.localIP());
+      Serial.println(":81");
+      webSocket.begin();
+      webSocket.onEvent(webSocketEvent);
+    }
     webSocket.loop();
   }
 

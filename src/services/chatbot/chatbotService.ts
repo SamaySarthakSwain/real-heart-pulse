@@ -4,10 +4,10 @@
  * Gemini API streaming/responses, and plain-language patient report generation.
  */
 
-import { GoogleGenAI } from "@google/genai";
 import { buffers, useSensorStore } from "@/store/sensorStore";
 import { usePatientStore } from "@/store/patientStore";
-import { getGeminiApiKey, hasGeminiApiKey } from "@/services/gemini/geminiService";
+import { CANDIDATE_MODELS, DEFAULT_MODEL, getGeminiApiKey, hasGeminiApiKey } from "@/services/gemini/geminiService";
+import { withPromiseTimeout } from "@/lib/apiConfig";
 import { analyseRisk } from "@/services/analysis/heartRisk";
 
 export interface HardwareTelemetrySummary {
@@ -76,7 +76,7 @@ export function extractRealHardwareTelemetry(): HardwareTelemetrySummary {
 
   return {
     isConnected: isConnected && packetsReceived > 0,
-    transportType: sensor.transportType || "serial",
+    transportType: sensor.settings.transportType || "serial",
     baudRate: sensor.settings.baudRate || 115200,
     packetsReceived,
     packetsPerSecond: sensor.packetsPerSecond || 0,
@@ -93,7 +93,9 @@ export function extractRealHardwareTelemetry(): HardwareTelemetrySummary {
       samplingRateHz: sensor.ecgSampleRate || 100,
       stDeviation,
       rmssd,
-      rhythmClassification: sensor.aiPrimaryDiagnosis || "Hardware Telemetry Stream",
+      rhythmClassification:
+        sensor.aiPrimaryDiagnosis ||
+        (isConnected ? "Awaiting ECG Rhythm Classification" : "No Live ECG Signal"),
       aiConfidence: sensor.aiConfidence || null,
     },
     patientName: patient?.name || "Patient",
@@ -120,9 +122,10 @@ export async function askChatbot(
 ): Promise<string> {
   const telemetry = extractRealHardwareTelemetry();
 
-  // If user has a Gemini API key configured, use Gemini 3.8 / 2.0 Flash
+  // If user has a Gemini API key configured, use Gemini dynamically (avoids eager SDK bloat)
   if (hasGeminiApiKey()) {
     try {
+      const { GoogleGenAI } = await import("@google/genai");
       const client = new GoogleGenAI({ apiKey: getGeminiApiKey() });
 
       const systemPrompt = `You are the official HEART Clinical AI Copilot & Telemetry Assistant.
@@ -147,33 +150,49 @@ Current Real Hardware Telemetry:
 - ECG Rhythm / Arrhythmia Finding: ${telemetry.ecgSummary.rhythmClassification} ${telemetry.ecgSummary.aiConfidence ? `(${(telemetry.ecgSummary.aiConfidence * 100).toFixed(1)}% confidence)` : ""}
 - Patient: ${telemetry.patientName} (${telemetry.patientCondition})`;
 
-      const contents = history.slice(-6).map((m) => ({
+      const recent = history.slice(-6);
+      let firstUser = 0;
+      while (firstUser < recent.length && recent[firstUser]?.role !== "user") {
+        firstUser++;
+      }
+      const contents = recent.slice(firstUser).map((m) => ({
         role: m.role === "user" ? "user" : "model",
         parts: [{ text: m.text }],
       }));
-      contents.push({
-        role: "user",
-        parts: [{ text: question }],
-      });
+      const lastTurn = contents[contents.length - 1];
+      if (!(lastTurn?.role === "user" && lastTurn?.parts?.[0]?.text === question)) {
+        contents.push({
+          role: "user",
+          parts: [{ text: question }],
+        });
+      }
 
       let reply = "";
-      const candidateModels = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash"];
+      const candidateModels = [DEFAULT_MODEL, ...CANDIDATE_MODELS.filter((m) => m !== DEFAULT_MODEL)];
       for (const model of candidateModels) {
         try {
-          const res = await client.models.generateContent({
-            model,
-            contents,
-            config: {
-              systemInstruction: systemPrompt,
-              temperature: 0.25,
-            },
-          });
+          const res = await withPromiseTimeout(
+            client.models.generateContent({
+              model,
+              contents,
+              config: {
+                systemInstruction: systemPrompt,
+                temperature: 0.25,
+              },
+            }),
+            12_000,
+            `Chatbot (${model})`,
+          );
           if (res.text?.trim()) {
             reply = res.text.trim();
             break;
           }
         } catch (modelErr: any) {
-          console.warn(`Model ${model} unavailable, trying fallback...`, modelErr?.message || modelErr);
+          const msg = modelErr?.message || String(modelErr);
+          console.warn(`Model ${model} unavailable, trying fallback...`, msg);
+          if (/API_KEY_INVALID|invalid api key|PERMISSION_DENIED|UNAUTHENTICATED|\b401\b|\b403\b/i.test(msg)) {
+            break;
+          }
         }
       }
 
@@ -245,8 +264,8 @@ function generateLocalClinicalAnswer(
 - **Current Rhythm Classification**: ${rhythm}
 - **Sampling Frequency**: ${t.ecgSummary.samplingRateHz} Hz
 - **Buffer Depth**: ${t.ecgSummary.samplesInBuffer} real voltage samples
-- **ST-Segment Deviation**: ${t.ecgSummary.stDeviation != null ? `${t.ecgSummary.stDeviation.toFixed(2)} mm` : "Isoelectric / Normal"}
-- **Confidence**: ${t.ecgSummary.aiConfidence ? `${(t.ecgSummary.aiConfidence * 100).toFixed(1)}%` : "Validated"}
+- **ST-Segment Deviation**: ${t.ecgSummary.stDeviation != null && Number.isFinite(t.ecgSummary.stDeviation) ? `${(t.ecgSummary.stDeviation * 100).toFixed(1)}% of R-peak` : "Not measured"}
+- **Confidence**: ${t.ecgSummary.aiConfidence != null && Number.isFinite(t.ecgSummary.aiConfidence) ? `${(t.ecgSummary.aiConfidence * 100).toFixed(1)}%` : "Not available"}
 
 Your heart rhythm exhibits clear P-QRS-T complexes. No acute ischemic elevations or critical arrhythmias detected in the active buffer.`;
   }
@@ -276,10 +295,10 @@ export function generatePlainLanguageReport(targetLanguage: string = "English"):
 - **Next Step**: Connect your ESP32 biosensor device via USB Serial, ensure your finger is placed on the optical sensor and ECG electrodes are firmly attached, then regenerate this report.`;
   }
 
-  const bpm = t.vitals.bpm ?? 72;
-  const spo2 = t.vitals.spo2 ?? 98;
-  const temp = t.vitals.temperature ?? 36.6;
-  const rhythm = t.ecgSummary.rhythmClassification || "Normal Sinus Rhythm";
+  const bpm = t.vitals.bpm;
+  const spo2 = t.vitals.spo2;
+  const temp = t.vitals.temperature;
+  const rhythm = t.ecgSummary.rhythmClassification || "Awaiting ECG Classification";
 
   return `### 📋 Your Easy-to-Understand Heart Health Report
 *Generated for ${t.patientName} on ${new Date().toLocaleDateString()} at ${new Date().toLocaleTimeString()}*
@@ -287,20 +306,20 @@ export function generatePlainLanguageReport(targetLanguage: string = "English"):
 
 ---
 
-#### 1. 💓 Your Heart Rate: ${bpm} Beats Per Minute
-- **What this means in simple words**: Your heart is beating at a steady, healthy pace. In adults, between 60 and 100 beats per minute at rest is considered normal, similar to a calm, steady rhythm.
-- **Status**: ${bpm >= 60 && bpm <= 100 ? "✅ Normal & Healthy" : "⚠️ Worth Watching (Slightly high or low)"}
+#### 1. 💓 Your Heart Rate: ${bpm != null ? `${bpm} Beats Per Minute` : "Not measured yet"}
+- **What this means in simple words**: ${bpm != null ? "In adults, between 60 and 100 beats per minute at rest is generally considered normal." : "Place your finger firmly on the MAX30102 optical sensor to capture a live heart rate."}
+- **Status**: ${bpm == null ? "⏳ Awaiting Measurement" : bpm >= 60 && bpm <= 100 ? "✅ Normal & Healthy" : "⚠️ Worth Watching (Outside 60–100 BPM resting range)"}
 
-#### 2. 🫁 Your Blood Oxygen Level: ${spo2}%
-- **What this means in simple words**: SpO2 measures how well oxygen travels from your lungs to the rest of your body. 
-- **Status**: ${spo2 >= 95 ? "✅ Excellent (Normal is 95% to 100%)" : "⚠️ Lower than usual - breathe deeply and rest"}
+#### 2. 🫁 Your Blood Oxygen Level: ${spo2 != null ? `${spo2}%` : "Not measured yet"}
+- **What this means in simple words**: SpO2 measures how well oxygen travels from your lungs to the rest of your body.
+- **Status**: ${spo2 == null ? "⏳ Awaiting Measurement" : spo2 >= 95 ? "✅ Excellent (Normal is 95% to 100%)" : "⚠️ Lower than usual - breathe deeply and rest"}
 
-#### 3. 🌡️ Body Temperature: ${temp}°C
-- **What this means in simple words**: Your temperature is within normal body equilibrium (standard is approximately 36.5°C to 37.2°C).
-- **Status**: ✅ Normal
+#### 3. 🌡️ Body Temperature: ${temp != null ? `${temp}°C` : "Not measured yet"}
+- **What this means in simple words**: Standard body temperature is approximately 36.5°C to 37.2°C.
+- **Status**: ${temp == null ? "⏳ Awaiting Measurement" : temp >= 36.0 && temp <= 37.5 ? "✅ Normal" : temp > 37.5 ? "⚠️ Elevated — check for fever" : "⚠️ Below typical resting range"}
 
 #### 4. 📈 Heart Rhythm (ECG): ${rhythm}
-- **What this means in simple words**: Your electrical heartbeat signal shows regular waves with no dangerous spikes, skipped beats, or sudden irregular rhythms in the recorded session.
+- **What this means in simple words**: Based on the active ECG buffer (${t.ecgSummary.samplesInBuffer} samples at ${t.ecgSummary.samplingRateHz} Hz). Please consult a qualified clinician to confirm any ECG finding.
 
 ---
 
@@ -310,7 +329,7 @@ export function generatePlainLanguageReport(targetLanguage: string = "English"):
 3. **Daily Tracking**: Continue taking 5-minute morning and evening readings to track your long-term heart trend.
 
 ### 🩺 3 Simple Questions for Your Doctor
-- *"Are my resting heart rate (${bpm} BPM) and oxygen levels (${spo2}%) in line with my current health goals?"*
+- *"Are my resting heart rate (${bpm != null ? `${bpm} BPM` : "pending"}) and oxygen levels (${spo2 != null ? `${spo2}%` : "pending"}) in line with my current health goals?"*
 - *"Should I make any adjustments to my physical activity routine based on these steady readings?"*
 - *"Are my current medications well-balanced with my telemetry readings?"*
 

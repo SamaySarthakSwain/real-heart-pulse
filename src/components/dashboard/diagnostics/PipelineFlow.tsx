@@ -1,14 +1,25 @@
+import { useShallow } from "zustand/react/shallow";
 import { useSensorStore } from "@/store/sensorStore";
 import { StatusPill, type PillTone } from "@/components/dashboard/StatusPill";
 import { cn } from "@/lib/utils";
 
 export function PipelineFlow() {
-  const s = useSensorStore();
+  const s = useSensorStore(
+    useShallow((st) => ({
+      connectionState: st.connectionState,
+      packetsReceived: st.packetsReceived,
+      packetsProcessed: st.packetsProcessed,
+      hasLastValidPacket: st.lastValidPacket !== null,
+      transportType: st.transportType,
+      malformedPacketCount: st.malformedPacketCount,
+      packetsRejected: st.packetsRejected,
+    })),
+  );
   const connected = s.connectionState === "CONNECTED";
   const receiving = connected && s.packetsReceived > 0;
   const parsing = s.packetsProcessed > 0;
   const validating = s.packetsProcessed > 0;
-  const stored = s.lastValidPacket !== null;
+  const stored = s.hasLastValidPacket;
 
   const stage = (
     label: string,

@@ -85,7 +85,10 @@ export function RegisterForm({ onNavigateToLogin, onSuccess }: RegisterFormProps
     e.preventDefault();
     setGlobalError(null);
 
-    if (!validateAll()) return;
+    if (!validateAll()) {
+      setGlobalError("Please complete all required fields highlighted below.");
+      return;
+    }
 
     setIsLoading(true);
     try {
@@ -115,9 +118,9 @@ export function RegisterForm({ onNavigateToLogin, onSuccess }: RegisterFormProps
       {globalError && (
         <div
           role="alert"
-          className="flex items-start gap-3 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 p-3.5 text-xs text-rose-800 dark:text-rose-300 animate-in fade-in duration-200"
+          className="flex items-start gap-3 rounded-xl border border-alert-error-border bg-alert-error-bg p-3.5 text-xs text-alert-error animate-in fade-in duration-200"
         >
-          <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
           <div className="flex-1 leading-relaxed">
             <span className="font-semibold block">Registration Error</span>
             <span>{globalError}</span>
@@ -135,9 +138,9 @@ export function RegisterForm({ onNavigateToLogin, onSuccess }: RegisterFormProps
 
         <div className="relative my-3.5 flex items-center justify-center">
           <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-slate-200 dark:border-slate-800" />
+            <div className="w-full border-t border-border" />
           </div>
-          <div className="relative bg-white dark:bg-[#142033] px-3 text-[11px] font-medium uppercase tracking-wider text-[#667085] dark:text-slate-400">
+          <div className="relative bg-card px-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
             Or create account manually
           </div>
         </div>
@@ -147,12 +150,12 @@ export function RegisterForm({ onNavigateToLogin, onSuccess }: RegisterFormProps
       <div className="space-y-1">
         <label
           htmlFor="reg-name"
-          className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+          className="block text-xs font-semibold text-foreground"
         >
-          Full Name <span className="text-rose-500">*</span>
+          Full Name <span className="text-status-critical">*</span>
         </label>
         <div className="relative flex items-center">
-          <div className="absolute left-3.5 flex items-center pointer-events-none text-[#667085] dark:text-slate-400">
+          <div className="absolute left-3.5 flex items-center pointer-events-none text-muted-foreground">
             <User className="h-4 w-4" />
           </div>
           <input
@@ -169,13 +172,13 @@ export function RegisterForm({ onNavigateToLogin, onSuccess }: RegisterFormProps
             disabled={isLoading}
             className={`w-full rounded-xl border ${
               fieldErrors.name
-                ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
-                : "border-[#D9E1EA] dark:border-slate-700/80 focus:border-[#FF6B00] focus:ring-[#FF6B00]/20"
-            } bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 pl-10 pr-4 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 dark:placeholder:text-slate-400/60 focus:outline-none focus:ring-2 transition-all disabled:opacity-60`}
+                ? "border-destructive focus:border-destructive focus:ring-destructive/20"
+                : "border-input-border focus:border-input-focus focus:ring-ring/20"
+            } bg-input-bg py-2.5 pl-10 pr-4 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none focus:ring-2 transition-all disabled:opacity-60`}
           />
         </div>
         {fieldErrors.name && (
-          <p className="text-[11px] font-medium text-rose-500 dark:text-rose-400">
+          <p className="text-[11px] font-medium text-status-critical">
             {fieldErrors.name}
           </p>
         )}
@@ -187,12 +190,12 @@ export function RegisterForm({ onNavigateToLogin, onSuccess }: RegisterFormProps
         <div className="space-y-1">
           <label
             htmlFor="reg-email"
-            className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+            className="block text-xs font-semibold text-foreground"
           >
-            Email Address <span className="text-rose-500">*</span>
+            Email Address <span className="text-status-critical">*</span>
           </label>
           <div className="relative flex items-center">
-            <div className="absolute left-3.5 flex items-center pointer-events-none text-[#667085] dark:text-slate-400">
+            <div className="absolute left-3.5 flex items-center pointer-events-none text-muted-foreground">
               <Mail className="h-4 w-4" />
             </div>
             <input
@@ -209,13 +212,13 @@ export function RegisterForm({ onNavigateToLogin, onSuccess }: RegisterFormProps
               disabled={isLoading}
               className={`w-full rounded-xl border ${
                 fieldErrors.email
-                  ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
-                  : "border-[#D9E1EA] dark:border-slate-700/80 focus:border-[#FF6B00] focus:ring-[#FF6B00]/20"
-              } bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 pl-10 pr-4 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 dark:placeholder:text-slate-400/60 focus:outline-none focus:ring-2 transition-all disabled:opacity-60`}
+                  ? "border-destructive focus:border-destructive focus:ring-destructive/20"
+                  : "border-input-border focus:border-input-focus focus:ring-ring/20"
+              } bg-input-bg py-2.5 pl-10 pr-4 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none focus:ring-2 transition-all disabled:opacity-60`}
             />
           </div>
           {fieldErrors.email && (
-            <p className="text-[11px] font-medium text-rose-500 dark:text-rose-400">
+            <p className="text-[11px] font-medium text-status-critical">
               {fieldErrors.email}
             </p>
           )}
@@ -225,12 +228,12 @@ export function RegisterForm({ onNavigateToLogin, onSuccess }: RegisterFormProps
         <div className="space-y-1">
           <label
             htmlFor="reg-username"
-            className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+            className="block text-xs font-semibold text-foreground"
           >
-            Username <span className="text-rose-500">*</span>
+            Username <span className="text-status-critical">*</span>
           </label>
           <div className="relative flex items-center">
-            <div className="absolute left-3.5 flex items-center pointer-events-none text-[#667085] dark:text-slate-400">
+            <div className="absolute left-3.5 flex items-center pointer-events-none text-muted-foreground">
               <span className="text-xs font-mono font-bold">@</span>
             </div>
             <input
@@ -248,13 +251,13 @@ export function RegisterForm({ onNavigateToLogin, onSuccess }: RegisterFormProps
               disabled={isLoading}
               className={`w-full rounded-xl border ${
                 fieldErrors.username
-                  ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
-                  : "border-[#D9E1EA] dark:border-slate-700/80 focus:border-[#FF6B00] focus:ring-[#FF6B00]/20"
-              } bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 pl-10 pr-4 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 dark:placeholder:text-slate-400/60 focus:outline-none focus:ring-2 transition-all disabled:opacity-60`}
+                  ? "border-destructive focus:border-destructive focus:ring-destructive/20"
+                  : "border-input-border focus:border-input-focus focus:ring-ring/20"
+              } bg-input-bg py-2.5 pl-10 pr-4 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none focus:ring-2 transition-all disabled:opacity-60`}
             />
           </div>
           {fieldErrors.username && (
-            <p className="text-[11px] font-medium text-rose-500 dark:text-rose-400">
+            <p className="text-[11px] font-medium text-status-critical">
               {fieldErrors.username}
             </p>
           )}
@@ -266,17 +269,17 @@ export function RegisterForm({ onNavigateToLogin, onSuccess }: RegisterFormProps
         <div className="flex items-center justify-between">
           <label
             htmlFor="reg-patientId"
-            className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+            className="block text-xs font-semibold text-foreground"
           >
-            Patient ID <span className="text-[#667085] font-normal">(Optional)</span>
+            Patient ID <span className="text-muted-foreground font-normal">(Optional)</span>
           </label>
-          <span className="text-[11px] text-[#667085] dark:text-slate-400 flex items-center gap-1">
-            <Info className="h-3 w-3 text-slate-400" />
+          <span className="text-[11px] text-muted-foreground flex items-center gap-1">
+            <Info className="h-3 w-3" />
             If assigned by healthcare provider
           </span>
         </div>
         <div className="relative flex items-center">
-          <div className="absolute left-3.5 flex items-center pointer-events-none text-[#667085] dark:text-slate-400">
+          <div className="absolute left-3.5 flex items-center pointer-events-none text-muted-foreground">
             <Hash className="h-4 w-4" />
           </div>
           <input
@@ -292,13 +295,13 @@ export function RegisterForm({ onNavigateToLogin, onSuccess }: RegisterFormProps
             disabled={isLoading}
             className={`w-full rounded-xl border ${
               fieldErrors.patientId
-                ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
-                : "border-[#D9E1EA] dark:border-slate-700/80 focus:border-[#FF6B00] focus:ring-[#FF6B00]/20"
-            } bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 pl-10 pr-4 text-sm font-mono text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 dark:placeholder:text-slate-400/60 focus:outline-none focus:ring-2 transition-all disabled:opacity-60`}
+                ? "border-destructive focus:border-destructive focus:ring-destructive/20"
+                : "border-input-border focus:border-input-focus focus:ring-ring/20"
+            } bg-input-bg py-2.5 pl-10 pr-4 text-sm font-mono text-foreground placeholder:text-input-placeholder focus:outline-none focus:ring-2 transition-all disabled:opacity-60`}
           />
         </div>
         {fieldErrors.patientId && (
-          <p className="text-[11px] font-medium text-rose-500 dark:text-rose-400">
+          <p className="text-[11px] font-medium text-status-critical">
             {fieldErrors.patientId}
           </p>
         )}
@@ -325,76 +328,74 @@ export function RegisterForm({ onNavigateToLogin, onSuccess }: RegisterFormProps
         {password.length > 0 && (
           <div className="pt-1.5 space-y-1.5">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="text-[#667085] dark:text-slate-400 font-medium">Strength:</span>
+              <span className="text-muted-foreground font-medium">Strength:</span>
               <span
                 className={`font-semibold ${
                   strength.score <= 1
-                    ? "text-rose-500"
+                    ? "text-status-critical"
                     : strength.score === 2
-                    ? "text-amber-500"
-                    : strength.score === 3
-                    ? "text-emerald-500"
-                    : "text-emerald-600"
+                    ? "text-status-warn"
+                    : "text-status-ok"
                 }`}
               >
                 {strength.level}
               </span>
             </div>
             {/* Visual Bar */}
-            <div className="grid grid-cols-4 gap-1 h-1.5 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+            <div className="grid grid-cols-4 gap-1 h-1.5 w-full bg-muted rounded-full overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all ${
-                  strength.score >= 1 ? "bg-rose-500" : "bg-transparent"
+                  strength.score >= 1 ? "bg-status-critical" : "bg-transparent"
                 }`}
               />
               <div
                 className={`h-full rounded-full transition-all ${
-                  strength.score >= 2 ? "bg-amber-500" : "bg-transparent"
+                  strength.score >= 2 ? "bg-status-warn" : "bg-transparent"
                 }`}
               />
               <div
                 className={`h-full rounded-full transition-all ${
-                  strength.score >= 3 ? "bg-emerald-500" : "bg-transparent"
+                  strength.score >= 3 ? "bg-status-ok" : "bg-transparent"
                 }`}
               />
               <div
                 className={`h-full rounded-full transition-all ${
-                  strength.score >= 4 ? "bg-emerald-600" : "bg-transparent"
+                  strength.score >= 4 ? "bg-primary" : "bg-transparent"
                 }`}
               />
             </div>
 
             {/* Checklist */}
-            <div className="grid grid-cols-2 gap-x-2 gap-y-1 pt-0.5 text-[10px] text-[#667085] dark:text-slate-400">
+            <div className="grid grid-cols-2 gap-x-2 gap-y-1 pt-0.5 text-[10px] text-muted-foreground">
               <span className="flex items-center gap-1">
                 {strength.rules.hasLength ? (
-                  <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0" />
+                  <CheckCircle2 className="h-3 w-3 text-status-ok shrink-0" />
                 ) : (
-                  <XCircle className="h-3 w-3 text-slate-300 dark:text-slate-600 shrink-0" />
+                  <XCircle className="h-3 w-3 text-muted-foreground/50 shrink-0" />
                 )}
                 8+ characters
               </span>
               <span className="flex items-center gap-1">
                 {strength.rules.hasUpper ? (
-                  <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0" />
+                  <CheckCircle2 className="h-3 w-3 text-status-ok shrink-0" />
                 ) : (
-                  <XCircle className="h-3 w-3 text-slate-300 dark:text-slate-600 shrink-0" />
+                  <XCircle className="h-3 w-3 text-muted-foreground/50 shrink-0" />
                 )}
                 Uppercase letter
               </span>
               <span className="flex items-center gap-1">
                 {strength.rules.hasLower ? (
-                  <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0" />
+                  <CheckCircle2 className="h-3 w-3 text-status-ok shrink-0" />
                 ) : (
-                  <XCircle className="h-3 w-3 text-slate-300 dark:text-slate-600 shrink-0" />
+                  <XCircle className="h-3 w-3 text-muted-foreground/50 shrink-0" />
                 )}
                 Lowercase letter
               </span>
               <span className="flex items-center gap-1">
                 {strength.rules.hasNumberOrSpecial ? (
-                  <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0" />
+                  <CheckCircle2 className="h-3 w-3 text-status-ok shrink-0" />
                 ) : (
-                  <XCircle className="h-3 w-3 text-slate-300 dark:text-slate-600 shrink-0" />
+                  <XCircle className="h-3 w-3 text-muted-foreground/50 shrink-0" />
                 )}
                 Number or symbol
               </span>
@@ -423,7 +424,7 @@ export function RegisterForm({ onNavigateToLogin, onSuccess }: RegisterFormProps
         {confirmPassword && password && (
           <p
             className={`text-[11px] font-medium mt-1 flex items-center gap-1 ${
-              password === confirmPassword ? "text-emerald-500" : "text-rose-500"
+              password === confirmPassword ? "text-status-ok" : "text-status-critical"
             }`}
           >
             {password === confirmPassword ? (
@@ -446,11 +447,11 @@ export function RegisterForm({ onNavigateToLogin, onSuccess }: RegisterFormProps
         <button
           type="submit"
           disabled={isLoading}
-          className="group relative w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#FF8A00] py-3 px-4 text-sm font-semibold text-white shadow-md shadow-orange-500/20 hover:from-[#E66000] hover:to-[#FF7A00] hover:shadow-lg hover:shadow-orange-500/30 active:scale-[0.99] transition-all disabled:opacity-60 disabled:cursor-not-allowed disabled:transform-none"
+          className="group relative w-full flex items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary-hover py-3 px-4 text-sm font-semibold text-primary-foreground shadow-sm active:scale-[0.99] transition-all disabled:opacity-60 disabled:cursor-not-allowed disabled:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {isLoading ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin text-white" />
+              <Loader2 className="h-4 w-4 animate-spin" />
               <span>Creating Healthcare Profile...</span>
             </>
           ) : (
@@ -463,13 +464,13 @@ export function RegisterForm({ onNavigateToLogin, onSuccess }: RegisterFormProps
       </div>
 
       {/* Already have an account link */}
-      <div className="pt-2 text-center text-xs text-[#667085] dark:text-slate-400 border-t border-slate-100 dark:border-slate-800">
+      <div className="pt-2 text-center text-xs text-muted-foreground border-t border-border">
         <span>Already have an account? </span>
         <button
           type="button"
           onClick={onNavigateToLogin}
           disabled={isLoading}
-          className="font-semibold text-[#FF6B00] hover:text-[#FF8A00] transition-colors focus:outline-none focus:underline"
+          className="font-semibold text-primary hover:underline transition-colors focus:outline-none focus:underline"
         >
           Sign In
         </button>

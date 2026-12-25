@@ -1,16 +1,25 @@
+import { useShallow } from "zustand/react/shallow";
 import { useSensorStore } from "@/store/sensorStore";
 import { StatusPill, type PillTone } from "@/components/dashboard/StatusPill";
 import { Button } from "@/components/ui/button";
 import { isWebSerialSupported } from "@/services/serial/serialTransport";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
-function useAge(time: number | null) {
+function useAge(time: number | null, active: boolean) {
   const [, tick] = useState(0);
   useEffect(() => {
-    const id = window.setInterval(() => tick((n) => n + 1), 250);
+    if (!active) return;
+    const id = window.setInterval(() => tick((n) => n + 1), 500);
     return () => window.clearInterval(id);
-  }, []);
+  }, [active]);
   return time === null ? null : Date.now() - time;
 }
 
@@ -33,8 +42,31 @@ function SignalBars({ active }: { active: boolean }) {
 }
 
 export function ConnectionBar() {
-  const state = useSensorStore();
-  const age = useAge(state.lastPacketTime);
+  const state = useSensorStore(
+    useShallow((s) => ({
+      connectionState: s.connectionState,
+      dataState: s.dataState,
+      lastPacketTime: s.lastPacketTime,
+      connectedAt: s.connectedAt,
+      bytesReceived: s.bytesReceived,
+      packetsReceived: s.packetsReceived,
+      packetsProcessed: s.packetsProcessed,
+      paused: s.paused,
+      setPaused: s.setPaused,
+      wakeSerial: s.wakeSerial,
+      lastRawLine: s.rawLog[0]?.raw ?? null,
+      settings: s.settings,
+      setSettings: s.setSettings,
+      connect: s.connect,
+      disconnect: s.disconnect,
+      lastError: s.lastError,
+      connectionDetail: s.connectionDetail,
+      deviceName: s.deviceName,
+      transportType: s.transportType,
+    })),
+  );
+  const age = useAge(state.lastPacketTime, state.connectionState === "CONNECTED");
+  const connectedMs = useAge(state.connectedAt, state.connectionState === "CONNECTED" && state.packetsReceived === 0);
   const [supported, setSupported] = useState(true);
 
   useEffect(() => setSupported(isWebSerialSupported()), []);
@@ -96,7 +128,10 @@ export function ConnectionBar() {
           {/* Compact stats grid */}
           <dl className="grid grid-cols-2 gap-x-5 gap-y-1.5 sm:grid-cols-4 font-mono text-xs">
             {[
-              ["Transport", state.transportType === "serial" ? "USB Serial" : "Wi-Fi WS"],
+              [
+                "Transport",
+                state.settings.transportType === "serial" ? "USB Serial" : "Wi-Fi WS",
+              ],
               ["Baud", state.settings.baudRate.toLocaleString()],
               ["Packets", state.packetsReceived.toLocaleString()],
               ["Last pkt", age === null ? "never" : `${age} ms ago`],
@@ -110,18 +145,25 @@ export function ConnectionBar() {
         </div>
 
         {/* Connect / Disconnect button */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           {!connected && (
-            <select
-              className="h-10 rounded-xl border border-input bg-background px-3 text-sm transition-colors hover:border-ring focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30"
+            <Select
               value={state.settings.transportType}
-              onChange={(e) =>
-                state.setSettings({ transportType: e.target.value as "serial" | "websocket" })
+              onValueChange={(val) =>
+                state.setSettings({ transportType: val as "serial" | "websocket" })
               }
             >
-              <option value="serial">USB Serial</option>
-              <option value="websocket">Wi-Fi WS</option>
-            </select>
+              <SelectTrigger
+                aria-label="Transport Type"
+                className="h-9 w-[132px] rounded-xl border-input-border bg-input-bg text-xs sm:text-sm font-medium text-foreground shadow-none hover:border-ring focus:ring-2 focus:ring-ring/30"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="serial">USB Serial</SelectItem>
+                <SelectItem value="websocket">Wi-Fi WS</SelectItem>
+              </SelectContent>
+            </Select>
           )}
           {connected ? (
             <Button
@@ -231,23 +273,92 @@ export function ConnectionBar() {
         </div>
       )}
 
-      {connected && state.packetsReceived === 0 && (
-        <div className="mt-4 flex items-start gap-3 rounded-xl border border-status-warn/30 bg-status-warn/8 p-3.5 text-sm text-status-warn">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            className="mt-0.5 h-4 w-4 flex-shrink-0"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z"
-            />
-          </svg>
-          ESP32 connected, but no valid sensor packets received. Check baud rate and firmware
-          output.
+      {connected && state.packetsReceived > 0 && state.packetsProcessed === 0 && (
+        <div
+          role="status"
+          className="mt-4 flex flex-col gap-1 rounded-xl border border-status-info-border bg-status-info-bg p-3.5 text-xs text-foreground"
+        >
+          <p className="font-semibold text-status-info">
+            Receiving {state.packetsReceived.toLocaleString()} serial lines — 0 parsed yet
+          </p>
+          <p className="text-muted-foreground">
+            Check the Diagnostics Raw Console or verify your ESP32 prints recognized labels (e.g.{" "}
+            <code className="font-mono">ECG:…, IR_Signal:…, Red_Signal:…, BPM:…, SpO2:…</code>).
+          </p>
+          {state.lastRawLine && (
+            <p className="mt-1 rounded bg-background/80 px-2 py-1 font-mono text-[11px] break-all border border-border">
+              Last line: {state.lastRawLine}
+            </p>
+          )}
+        </div>
+      )}
+
+      {connected && state.paused && (
+        <div
+          role="status"
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-status-info-border bg-status-info-bg p-3.5 text-sm text-foreground"
+        >
+          <span className="text-xs sm:text-sm">
+            Incoming stream is <strong>paused</strong> — live sensor packets are ignored until you resume.
+          </span>
+          <Button size="sm" variant="outline" onClick={() => state.setPaused(false)}>
+            Resume Stream
+          </Button>
+        </div>
+      )}
+
+      {connected && !state.paused && state.packetsReceived === 0 && (connectedMs ?? 0) < 4000 && (
+        <div
+          role="status"
+          className="mt-4 flex items-center gap-3 rounded-xl border border-status-info-border bg-status-info-bg p-3.5 text-xs sm:text-sm text-status-info"
+        >
+          <span className="h-2 w-2 rounded-full bg-status-info animate-pulse flex-shrink-0" />
+          Connected — waiting for ESP32 boot and first telemetry packet (auto-waking USB serial if silent)...
+        </div>
+      )}
+
+      {connected && !state.paused && state.packetsReceived === 0 && (connectedMs ?? 0) >= 4000 && (
+        <div className="mt-4 flex flex-wrap items-start justify-between gap-3 rounded-xl border border-status-warn/30 bg-status-warn/8 p-3.5 text-xs sm:text-sm text-status-warn">
+          <div className="flex items-start gap-3">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              className="mt-0.5 h-4 w-4 flex-shrink-0"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z"
+              />
+            </svg>
+            <div>
+              {state.bytesReceived === 0 ? (
+                <p>
+                  ESP32 connected, <strong>0 bytes received</strong> yet. Close Arduino Serial Monitor
+                  if open, check the COM port / USB cable, or click <strong>Wake Serial</strong> (for
+                  USB-CDC ESP32-S3/C3 boards).
+                </p>
+              ) : (
+                <p>
+                  Receiving raw serial bytes (<strong>{state.bytesReceived.toLocaleString()} B</strong>)
+                  but no complete sensor packets yet. Check baud rate (expected{" "}
+                  <strong>{state.settings.baudRate}</strong>).
+                </p>
+              )}
+            </div>
+          </div>
+          {state.settings.transportType === "serial" && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void state.wakeSerial()}
+              className="shrink-0"
+            >
+              Wake Serial
+            </Button>
+          )}
         </div>
       )}
     </section>

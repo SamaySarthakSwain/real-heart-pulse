@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 type Theme = "dark" | "light";
 
@@ -20,19 +20,38 @@ function getInitialTheme(): Theme {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(getInitialTheme);
+  // Always start "dark" for SSR + initial client render to guarantee zero hydration mismatch;
+  // themeInitScript already applied the saved class to <html> before paint.
+  const [theme, setTheme] = useState<Theme>("dark");
+  const initializedRef = useRef(false);
 
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === "dark") {
-      root.classList.add("dark");
-    } else {
-      root.classList.remove("dark");
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      const resolved = getInitialTheme();
+      root.classList.toggle("dark", resolved === "dark");
+      setTheme(resolved);
+      return;
     }
+    root.classList.toggle("dark", theme === "dark");
     localStorage.setItem("hp-theme", theme);
   }, [theme]);
 
-  const toggleTheme = () => setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  const toggleTheme = () => {
+    setTheme((prev) => {
+      const next: Theme = prev === "dark" ? "light" : "dark";
+      if (typeof document !== "undefined") {
+        document.documentElement.classList.toggle("dark", next === "dark");
+        try {
+          localStorage.setItem("hp-theme", next);
+        } catch {
+          /* ignore storage quota/privacy mode */
+        }
+      }
+      return next;
+    });
+  };
 
   return <ThemeContext.Provider value={{ theme, toggleTheme }}>{children}</ThemeContext.Provider>;
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { MedicalDisclaimer } from "@/components/dashboard/MedicalDisclaimer";
 
@@ -58,8 +59,8 @@ const SKETCH = String.raw`/*
 // WIFI
 // ============================================================
 
-const char* WIFI_SSID     = "Samay_S24";
-const char* WIFI_PASSWORD = "8327780375";
+const char* WIFI_SSID     = "YOUR_WIFI_SSID";
+const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
 const bool ENABLE_WIFI = true;
 
@@ -249,7 +250,7 @@ uint8_t oledPage = 0;
 // OUTPUT FUNCTION
 // ============================================================
 
-void emitData(String data)
+void emitData(const char* data)
 {
   Serial.println(data);
 
@@ -535,10 +536,15 @@ void sampleECG()
     ecgFiltered
   );
 
-  // Stream high-frequency ECG JSON mapped perfectly to Dashboard 'ecg'
-  char buf[32];
-  snprintf(buf, sizeof(buf), "{\"ecg\":%d}", ecgRaw);
-  emitData(buf);
+  // Sample/filter/detect R-peaks at 250 Hz, emit JSON at 50 Hz (every 5th sample)
+  static uint8_t ecgEmitDiv = 0;
+  if (++ecgEmitDiv >= 5)
+  {
+    ecgEmitDiv = 0;
+    char buf[32];
+    snprintf(buf, sizeof(buf), "{\"ecg\":%d}", ecgRaw);
+    emitData(buf);
+  }
 }
 
 
@@ -555,16 +561,24 @@ void processMAX30102()
   max30102.check();
 
 
+  // Cap FIFO drain per loop iteration so ECG/WebSocket stay responsive
+  const uint8_t MAX_SAMPLES_PER_LOOP = 4;
+  uint8_t processedSamples = 0;
+  static unsigned long lastNoFingerEmit = 0;
+
   while (
-    max30102.available()
+    max30102.available() &&
+    processedSamples < MAX_SAMPLES_PER_LOOP
   )
   {
+    processedSamples++;
+
     irValue =
-      max30102.getIR();
+      max30102.getFIFOIR();
 
 
     redValue =
-      max30102.getRed();
+      max30102.getFIFORed();
 
 
     max30102.nextSample();
@@ -572,6 +586,7 @@ void processMAX30102()
 
     // Finger detection
 
+    bool wasFingerPresent = fingerPresent;
     fingerPresent =
       irValue > 50000;
 
@@ -592,12 +607,19 @@ void processMAX30102()
       pulseAmplitude = 0;
       perfusionIndex = 0;
 
-      return;
+      unsigned long nowMs = millis();
+      if (wasFingerPresent || nowMs - lastNoFingerEmit >= 500)
+      {
+        lastNoFingerEmit = nowMs;
+        emitData("{\"finger\":0,\"ir\":0,\"red\":0}");
+      }
+
+      continue;
     }
 
     // Stream high-frequency PPG metrics immediately for waveforms
-    char ppgBuf[64];
-    snprintf(ppgBuf, sizeof(ppgBuf), "{\"ir\":%lu,\"red\":%lu}", (unsigned long)irValue, (unsigned long)redValue);
+    char ppgBuf[72];
+    snprintf(ppgBuf, sizeof(ppgBuf), "{\"finger\":1,\"ir\":%lu,\"red\":%lu}", (unsigned long)irValue, (unsigned long)redValue);
     emitData(ppgBuf);
 
 
@@ -985,6 +1007,12 @@ void sendVitals()
       ecgLeadOff ? "1" : "0"
     );
 
+  json +=
+    ",\"finger\":" +
+    String(
+      fingerPresent ? "1" : "0"
+    );
+
   // LM35 Temperature - correctly mapped to "temperature"
   if (
     temperatureC > 10 &&
@@ -1009,16 +1037,16 @@ void sendVitals()
 
   if (currentBpm > 0)
   {
-    // Important: React defaults to 'plotterScaleBpm: 2' (scales up by 2 to fit Arduino Plotter screens)
-    // We divide by 2 so when the dashboard multiplies by 2, it receives the exact accurate value.
-    json += ",\"bpm\":" + String(currentBpm / 2.0f, 1);
+    // Emit true unscaled integer BPM matching dashboard default plotterScaleBpm: 1
+    // (Note: String(int, 1) in Arduino passes base=1 to itoa and crashes!)
+    json += ",\"bpm\":" + String(currentBpm);
   }
 
 
   if (fingerPresent && spo2Valid)
   {
-    // Same rule for SpO2 to prevent 98% validating incorrectly as 196% SpO2 (causing a Validation Error)
-    json += ",\"spo2\":" + String(spo2 / 2.0f, 1);
+    // Emit true unscaled integer SpO2 matching dashboard default plotterScaleSpo2: 1
+    json += ",\"spo2\":" + String(spo2);
   }
 
 
@@ -1181,7 +1209,7 @@ void sendVitals()
   json += "}";
 
 
-  emitData(json);
+  emitData(json.c_str());
 }
 
 
@@ -1857,6 +1885,11 @@ void setup()
     INPUT
   );
 
+  pinMode(
+    ECG_LO_N,
+    INPUT
+  );
+
   // ------------------------------------------
   // ADC
   // ------------------------------------------
@@ -2201,12 +2234,12 @@ void loop()
   processMAX30102();
 
 
-  // BMI323
+  // BMI323 (20 Hz)
 
   if (
     millis() -
     lastIMU >=
-    20
+    50
   )
   {
     lastIMU =
@@ -2301,9 +2334,29 @@ export function Firmware() {
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {
-    await navigator.clipboard.writeText(SKETCH);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(SKETCH);
+      setCopied(true);
+      toast.success("Arduino firmware sketch copied to clipboard.");
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = SKETCH;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(textarea);
+      if (ok) {
+        setCopied(true);
+        toast.success("Arduino firmware sketch copied to clipboard.");
+        window.setTimeout(() => setCopied(false), 2000);
+      } else {
+        toast.error("Unable to copy sketch to clipboard.");
+      }
+    }
   };
 
   return (

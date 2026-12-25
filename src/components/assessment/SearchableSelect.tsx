@@ -138,13 +138,13 @@ export function SearchableSelect({
       {label && (
         <label
           htmlFor={id}
-          className="flex items-center justify-between text-xs font-semibold text-[#142033] dark:text-slate-200"
+          className="flex items-center justify-between text-xs font-semibold text-foreground"
         >
           <span>
-            {label} {required && <span className="text-rose-500">*</span>}
+            {label} {required && <span className="text-status-critical">*</span>}
           </span>
           {helperText && (
-            <span className="text-[11px] font-normal text-[#667085] dark:text-slate-400">
+            <span className="text-[11px] font-normal text-muted-foreground">
               {helperText}
             </span>
           )}
@@ -159,24 +159,24 @@ export function SearchableSelect({
         }}
         className={`min-h-[42px] w-full rounded-xl border ${
           error
-            ? "border-rose-500 ring-2 ring-rose-500/20"
+            ? "border-destructive ring-2 ring-destructive/20"
             : isOpen
-            ? "border-[#FF6B00] ring-2 ring-orange-500/20"
-            : "border-[#D9E1EA] dark:border-slate-700/80 hover:border-slate-400"
-        } bg-[#F7F9FC] dark:bg-[#1A2639]/90 px-3 py-1.5 text-sm transition-all flex flex-wrap items-center gap-1.5 cursor-pointer`}
+            ? "border-input-focus ring-2 ring-ring/20"
+            : "border-input-border hover:border-border-strong"
+        } bg-input-bg px-3 py-1.5 text-sm transition-all flex flex-wrap items-center gap-1.5 cursor-pointer`}
       >
         {/* Selected Tags for Multi-Select */}
         {isMulti &&
           selectedArray.map((item) => (
             <span
               key={item}
-              className="inline-flex items-center gap-1 rounded-lg bg-orange-500/15 border border-orange-500/30 text-[#FF6B00] dark:text-[#FF8A00] px-2 py-0.5 text-xs font-medium animate-in fade-in zoom-in-95 duration-100"
+              className="inline-flex items-center gap-1 rounded-lg bg-primary/12 border border-primary/25 text-primary px-2 py-0.5 text-xs font-medium animate-in fade-in zoom-in-95 duration-100"
             >
               <span>{item}</span>
               <button
                 type="button"
                 onClick={(e) => handleRemove(item, e)}
-                className="hover:text-rose-600 rounded p-0.5"
+                className="hover:text-status-critical rounded p-0.5"
                 aria-label={`Remove ${item}`}
               >
                 <X className="h-3 w-3" />
@@ -186,7 +186,7 @@ export function SearchableSelect({
 
         {/* Selected text for Single-Select when dropdown is closed and no query */}
         {!isMulti && selected && !isOpen && (
-          <span className="text-sm font-medium text-[#142033] dark:text-slate-100 truncate flex-1">
+          <span className="text-sm font-medium text-foreground truncate flex-1">
             {selected}
           </span>
         )}
@@ -205,16 +205,16 @@ export function SearchableSelect({
           onFocus={() => setIsOpen(true)}
           onKeyDown={handleKeyDown}
           placeholder={selectedArray.length === 0 ? placeholder : isMulti ? "Add more..." : ""}
-          className="flex-1 min-w-[120px] bg-transparent text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none"
+          className="flex-1 min-w-[120px] bg-transparent text-sm text-foreground placeholder:text-input-placeholder focus:outline-none"
         />
 
         {/* Dropdown chevron / clear indicator */}
-        <div className="flex items-center gap-1 text-[#667085] ml-auto">
+        <div className="flex items-center gap-1 text-muted-foreground ml-auto">
           {!isMulti && selected && (
             <button
               type="button"
               onClick={(e) => handleRemove(selected as string, e)}
-              className="p-0.5 hover:text-rose-500 rounded"
+              className="p-0.5 hover:text-status-critical rounded"
               title="Clear selection"
             >
               <X className="h-3.5 w-3.5" />
@@ -222,7 +222,7 @@ export function SearchableSelect({
           )}
           <ChevronDown
             className={`h-4 w-4 transition-transform duration-200 ${
-              isOpen ? "rotate-180 text-[#FF6B00]" : ""
+              isOpen ? "rotate-180 text-primary" : ""
             }`}
           />
         </div>
@@ -230,7 +230,7 @@ export function SearchableSelect({
 
       {/* Dropdown Suggestions Menu */}
       {isOpen && (
-        <div className="absolute left-0 right-0 top-full mt-1.5 max-h-60 overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#142033] p-1.5 shadow-xl z-50 animate-in fade-in zoom-in-95 duration-150">
+        <div className="absolute left-0 right-0 top-full mt-1.5 max-h-60 overflow-y-auto rounded-2xl border border-border bg-popover text-popover-foreground p-1.5 shadow-xl z-50 animate-in fade-in zoom-in-95 duration-150">
           {filteredOptions.length > 0 ? (
             filteredOptions.map((opt, idx) => {
               const isSelected = selectedArray.includes(opt);
@@ -241,25 +241,25 @@ export function SearchableSelect({
                   onMouseEnter={() => setActiveIndex(idx)}
                   className={`flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium cursor-pointer transition-colors ${
                     activeIndex === idx
-                      ? "bg-orange-500/10 text-[#FF6B00] dark:text-[#FF8A00]"
+                      ? "bg-nav-active-bg text-nav-active-text"
                       : isSelected
-                      ? "bg-slate-100/70 dark:bg-slate-800 text-[#142033] dark:text-white"
-                      : "text-[#142033] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                      ? "bg-secondary text-secondary-foreground"
+                      : "text-foreground hover:bg-nav-hover-bg"
                   }`}
                 >
                   <span className="truncate">{opt}</span>
-                  {isSelected && <Check className="h-3.5 w-3.5 text-[#FF6B00] shrink-0 ml-2" />}
+                  {isSelected && <Check className="h-3.5 w-3.5 text-primary shrink-0 ml-2" />}
                 </div>
               );
             })
           ) : (
-            <div className="py-3 px-3 text-center text-xs text-[#667085] dark:text-slate-400">
+            <div className="py-3 px-3 text-center text-xs text-muted-foreground">
               <p>No matching results</p>
               {allowCustom && query.trim() && (
                 <button
                   type="button"
                   onClick={handleAddCustom}
-                  className="mt-2 inline-flex items-center gap-1 rounded-lg bg-orange-500/15 border border-orange-500/30 px-2.5 py-1 text-xs font-semibold text-[#FF6B00] hover:bg-orange-500/25 transition-colors"
+                  className="mt-2 inline-flex items-center gap-1 rounded-lg bg-primary/12 border border-primary/25 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors"
                 >
                   <Plus className="h-3 w-3" />
                   <span>Add "{query.trim()}"</span>
@@ -272,7 +272,7 @@ export function SearchableSelect({
           {allowCustom && query.trim() && !isExactMatch && filteredOptions.length > 0 && (
             <div
               onClick={handleAddCustom}
-              className="mt-1 border-t border-slate-100 dark:border-slate-800 pt-1 flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#FF6B00] hover:bg-orange-500/10 cursor-pointer"
+              className="mt-1 border-t border-border pt-1 flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-primary hover:bg-nav-active-bg cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Add custom: "{query.trim()}"</span>
@@ -282,7 +282,7 @@ export function SearchableSelect({
       )}
 
       {error && (
-        <p className="text-[11px] font-medium text-rose-500 dark:text-rose-400 mt-1">
+        <p className="text-[11px] font-medium text-status-critical mt-1">
           {error}
         </p>
       )}

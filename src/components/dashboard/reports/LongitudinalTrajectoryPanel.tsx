@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Sparkles,
 } from "lucide-react";
+import { getMlApiBaseUrl, fetchWithTimeout } from "@/lib/apiConfig";
 
 interface TimelineItem {
   timestamp: string;
@@ -47,7 +48,10 @@ export function LongitudinalTrajectoryPanel({
     setIsLoading(true);
     setError(null);
     try {
-      const res = await fetch(`http://localhost:8000/patient/history/${patientId}`);
+      const res = await fetchWithTimeout(
+        `${getMlApiBaseUrl()}/patient/history/${encodeURIComponent(patientId)}`,
+        { timeoutMs: 5000 }
+      );
       if (!res.ok) {
         throw new Error(`Server returned HTTP ${res.status}`);
       }
@@ -77,27 +81,27 @@ export function LongitudinalTrajectoryPanel({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary border border-primary/20">
             <Database className="h-5 w-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-semibold text-foreground text-sm sm:text-base">
                 Longitudinal Patient Trajectory & Cloud Sync
               </h3>
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border shrink-0 ${
                   mongoConnected
-                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
-                    : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30"
+                    ? "bg-status-ok-bg text-status-ok border-status-ok-border"
+                    : "bg-status-warn-bg text-status-warn border-status-warn-border"
                 }`}
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    mongoConnected ? "bg-emerald-500 animate-pulse" : "bg-amber-500"
+                    mongoConnected ? "bg-status-ok animate-pulse" : "bg-status-warn"
                   }`}
                 />
-                {mongoConnected ? "MongoDB Active (27017)" : "Offline Local Cache"}
+                {mongoConnected ? "Backend Synced" : "Offline Local Cache"}
               </span>
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
@@ -125,25 +129,27 @@ export function LongitudinalTrajectoryPanel({
           <div className="mt-1 text-xl font-bold font-mono text-foreground">
             {data?.total_recorded_sessions ?? 0}
           </div>
-          <p className="text-[10px] text-muted-foreground mt-0.5">Persisted in MongoDB</p>
+          <p className="text-[10px] text-muted-foreground mt-0.5">
+            {mongoConnected ? "Synced with backend" : "Local browser session store"}
+          </p>
         </div>
 
-        <div className="rounded-xl border border-border/60 bg-background/60 p-3">
+        <div className="rounded-xl border border-border bg-surface-inset p-3">
           <div className="text-[11px] font-mono text-muted-foreground uppercase flex items-center gap-1">
-            <Heart className="h-3 w-3 text-rose-500" /> Latest HF Risk
+            <Heart className="h-3 w-3 text-status-critical" /> Latest HF Risk
           </div>
-          <div className="mt-1 text-xl font-bold font-mono text-rose-500">
+          <div className="mt-1 text-xl font-bold font-mono text-status-critical">
             {latestRisk !== null ? `${latestRisk.toFixed(1)}%` : "—"}
           </div>
           <div className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1">
             {riskDelta !== null ? (
               riskDelta <= 0 ? (
-                <span className="text-emerald-500 flex items-center">
+                <span className="text-status-ok flex items-center">
                   <TrendingDown className="h-2.5 w-2.5 mr-0.5" />
                   {Math.abs(riskDelta).toFixed(1)}% improvement
                 </span>
               ) : (
-                <span className="text-destructive flex items-center">
+                <span className="text-status-critical flex items-center">
                   <TrendingUp className="h-2.5 w-2.5 mr-0.5" />
                   +{riskDelta.toFixed(1)}% elevation
                 </span>
@@ -154,22 +160,22 @@ export function LongitudinalTrajectoryPanel({
           </div>
         </div>
 
-        <div className="rounded-xl border border-border/60 bg-background/60 p-3">
+        <div className="rounded-xl border border-border bg-surface-inset p-3">
           <div className="text-[11px] font-mono text-muted-foreground uppercase flex items-center gap-1">
-            <ShieldCheck className="h-3 w-3 text-indigo-500" /> Conformal Bound
+            <ShieldCheck className="h-3 w-3 text-status-info" /> Conformal Bound
           </div>
           <div className="mt-1 text-xs font-semibold text-foreground flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            <span className="h-2 w-2 rounded-full bg-status-ok" />
             95% Guarantee
           </div>
           <p className="text-[10px] text-muted-foreground mt-0.5">Non-conformity threshold</p>
         </div>
 
-        <div className="rounded-xl border border-border/60 bg-background/60 p-3">
+        <div className="rounded-xl border border-border bg-surface-inset p-3">
           <div className="text-[11px] font-mono text-muted-foreground uppercase flex items-center gap-1">
-            <Sparkles className="h-3 w-3 text-amber-500" /> Signal Quality
+            <Sparkles className="h-3 w-3 text-status-warn" /> Signal Quality
           </div>
-          <div className="mt-1 text-xs font-semibold text-emerald-500 flex items-center gap-1">
+          <div className="mt-1 text-xs font-semibold text-status-ok flex items-center gap-1">
             bSQI Pan-Tompkins
           </div>
           <p className="text-[10px] text-muted-foreground mt-0.5">Automated noise gating</p>
@@ -204,12 +210,12 @@ export function LongitudinalTrajectoryPanel({
                 >
                   <div className="flex items-start gap-3">
                     <div
-                      className={`mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
+                      className={`mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg text-xs font-bold border ${
                         isHigh
-                          ? "bg-destructive/15 text-destructive border border-destructive/25"
+                          ? "bg-status-critical-bg text-status-critical border-status-critical-border"
                           : isMod
-                          ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25"
-                          : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25"
+                          ? "bg-status-warn-bg text-status-warn border-status-warn-border"
+                          : "bg-status-ok-bg text-status-ok border-status-ok-border"
                       }`}
                     >
                       {item.risk_percent.toFixed(0)}%
@@ -220,12 +226,12 @@ export function LongitudinalTrajectoryPanel({
                           {item.condition || "Telemetry Assessment"}
                         </span>
                         <span
-                          className={`text-[9px] font-mono px-1.5 py-0.2 rounded-full font-bold ${
+                          className={`text-[9px] font-mono px-1.5 py-0.5 rounded-full font-bold border ${
                             isHigh
-                              ? "bg-destructive/10 text-destructive"
+                              ? "bg-status-critical-bg text-status-critical border-status-critical-border"
                               : isMod
-                              ? "bg-amber-500/10 text-amber-600"
-                              : "bg-emerald-500/10 text-emerald-600"
+                              ? "bg-status-warn-bg text-status-warn border-status-warn-border"
+                              : "bg-status-ok-bg text-status-ok border-status-ok-border"
                           }`}
                         >
                           {isHigh ? "HIGH RISK" : isMod ? "MODERATE" : "LOW RISK"}
@@ -246,13 +252,13 @@ export function LongitudinalTrajectoryPanel({
                   <div className="flex items-center gap-3 text-xs font-mono text-muted-foreground self-end sm:self-auto">
                     {item.bpm && (
                       <span className="flex items-center gap-1 text-foreground">
-                        <Heart className="h-3 w-3 text-rose-500" />
+                        <Heart className="h-3 w-3 text-status-critical" />
                         {Math.round(item.bpm)} <span className="text-[10px] text-muted-foreground">BPM</span>
                       </span>
                     )}
                     {item.spo2 && (
                       <span className="flex items-center gap-1 text-foreground">
-                        <Droplets className="h-3 w-3 text-sky-500" />
+                        <Droplets className="h-3 w-3 text-signal-ir" />
                         {item.spo2.toFixed(1)}%
                       </span>
                     )}

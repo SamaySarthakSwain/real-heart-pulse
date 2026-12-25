@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import type {
   Patient,
   TestRecord,
@@ -312,6 +312,28 @@ const DEFAULT_RECORDS: Record<string, TestRecord[]> = {
   ],
 };
 
+function generateUniquePatientId(patients: Patient[]): string {
+  const existing = new Set(patients.map((p) => p.id.toUpperCase()));
+  for (let i = 0; i < 100; i++) {
+    const candidate = `PT-${Math.floor(10000 + Math.random() * 90000)}`;
+    if (!existing.has(candidate)) return candidate;
+  }
+  return `PT-${Date.now().toString().slice(-6)}`;
+}
+
+function generateUniqueUsername(base: string, patients: Patient[]): string {
+  const cleanBase = base.replace(/[^a-zA-Z0-9_.-]/g, "") || "user";
+  const taken = new Set(
+    patients.map((p) => (p.username ? p.username.toLowerCase() : "")).filter(Boolean)
+  );
+  if (!taken.has(cleanBase.toLowerCase())) return cleanBase;
+  let suffix = 1;
+  while (taken.has(`${cleanBase}${suffix}`.toLowerCase())) {
+    suffix++;
+  }
+  return `${cleanBase}${suffix}`;
+}
+
 export const usePatientStore = create<PatientState>()(
   persist(
     (set, get) => ({
@@ -391,11 +413,9 @@ export const usePatientStore = create<PatientState>()(
         const rawPrefix = emailClean.split("@")[0] ?? "user";
         const usernamePrefix = rawPrefix.replace(/[^a-zA-Z0-9_.-]/g, "") || "user";
 
-        // 1. Check if patient already exists by email or username
+        // Match strictly on verified email address (never cross-domain prefix collision)
         const existing = get().patients.find(
-          (p) =>
-            p.email.toLowerCase() === emailClean ||
-            (p.username && p.username.toLowerCase() === usernamePrefix)
+          (p) => p.email.trim().toLowerCase() === emailClean
         );
 
         if (existing) {
@@ -434,14 +454,16 @@ export const usePatientStore = create<PatientState>()(
         }
 
         // 2. New patient registered via Google OAuth
-        const newPatientId = `PT-${Math.floor(10000 + Math.random() * 90000)}`;
+        const currentPatients = get().patients;
+        const newPatientId = generateUniquePatientId(currentPatients);
+        const uniqueUsername = generateUniqueUsername(usernamePrefix, currentPatients);
         const newPatient: Patient = {
           id: newPatientId,
           name: payload.name.trim() || "Google Patient",
           age: 40,
           gender: "Male",
           email: emailClean,
-          username: usernamePrefix,
+          username: uniqueUsername,
           bloodType: "O+",
           condition: "Google Connected • Baseline Telemetry Active",
           createdAt: new Date().toISOString(),
@@ -485,10 +507,17 @@ export const usePatientStore = create<PatientState>()(
 
         const emailClean = payload.email.trim().toLowerCase();
         const usernameClean = payload.username.trim().toLowerCase();
+        const providerIdClean = payload.patientId?.trim().toUpperCase() || "";
         const state = get();
 
-        // 1. Check duplicate email
-        if (state.patients.some((p) => p.email.toLowerCase() === emailClean)) {
+        // 1. Check duplicate email (permit matching email ONLY for the unactivated preloaded provider record being claimed)
+        if (
+          state.patients.some(
+            (p) =>
+              p.email.toLowerCase() === emailClean &&
+              !(providerIdClean && p.id.toUpperCase() === providerIdClean && !p.username && !p.passwordHash)
+          )
+        ) {
           return {
             success: false,
             error: "An account with this email address is already registered.",
@@ -553,6 +582,11 @@ export const usePatientStore = create<PatientState>()(
               p.id === existingPatientToAssociate!.id ? updatedPatient : p
             ),
             currentPatientId: updatedPatient.id,
+            rememberMe: true,
+            records: {
+              ...s.records,
+              [updatedPatient.id]: s.records[updatedPatient.id] ?? [],
+            },
           }));
 
           return {
@@ -562,7 +596,7 @@ export const usePatientStore = create<PatientState>()(
         }
 
         // Create new patient record
-        const newPatientId = `PT-${Math.floor(10000 + Math.random() * 90000)}`;
+        const newPatientId = generateUniquePatientId(get().patients);
         const newPatient: Patient = {
           id: newPatientId,
           name: payload.name.trim(),
@@ -579,6 +613,7 @@ export const usePatientStore = create<PatientState>()(
         set((s) => ({
           patients: [newPatient, ...s.patients],
           currentPatientId: newPatientId,
+          rememberMe: true,
           records: {
             ...s.records,
             [newPatientId]: [],
@@ -637,7 +672,7 @@ export const usePatientStore = create<PatientState>()(
       },
 
       registerPatient: (patientData) => {
-        const newId = `PT-${Math.floor(10000 + Math.random() * 90000)}`;
+        const newId = generateUniquePatientId(get().patients);
         const newPatient: Patient = {
           ...patientData,
           id: newId,
@@ -674,10 +709,11 @@ export const usePatientStore = create<PatientState>()(
 
         set((state) => {
           const currentList = state.records[patientId] || [];
+          const nextList = [newRecord, ...currentList].slice(0, 200);
           return {
             records: {
               ...state.records,
-              [patientId]: [newRecord, ...currentList],
+              [patientId]: nextList,
             },
           };
         });
@@ -716,6 +752,33 @@ export const usePatientStore = create<PatientState>()(
     }),
     {
       name: "ear_to_heart_patients_v1",
+      storage: createJSONStorage((): StateStorage => ({
+        getItem: (name) => {
+          try {
+            return typeof window !== "undefined" ? window.localStorage.getItem(name) : null;
+          } catch {
+            return null;
+          }
+        },
+        setItem: (name, value) => {
+          try {
+            if (typeof window !== "undefined") window.localStorage.setItem(name, value);
+          } catch {
+            // Swallow QuotaExceededError / unavailable storage so archiving never crashes
+          }
+        },
+        removeItem: (name) => {
+          try {
+            if (typeof window !== "undefined") window.localStorage.removeItem(name);
+          } catch {
+            // Ignore
+          }
+        },
+      })),
+      partialize: (state) => ({
+        ...state,
+        currentPatientId: state.rememberMe ? state.currentPatientId : null,
+      }),
     }
   )
 );

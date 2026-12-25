@@ -27,9 +27,16 @@ interface Step3MedicalProps {
   onChange: (patch: Partial<CardiacAssessmentData>) => void;
   onNext: () => void;
   onBack: () => void;
+  hideNavButtons?: boolean;
 }
 
-export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalProps) {
+export function Step3Medical({
+  data,
+  onChange,
+  onNext,
+  onBack,
+  hideNavButtons = false,
+}: Step3MedicalProps) {
   const [newMedName, setNewMedName] = useState("");
   const [newMedDose, setNewMedDose] = useState("");
 
@@ -56,23 +63,23 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
     <div className="space-y-6">
       {/* ── SECTION 1: Vitals & Laboratory Values ────────────────────────────── */}
       <div className="space-y-4">
-        <div className="border-b border-slate-100 dark:border-slate-800 pb-2">
-          <h3 className="text-sm font-bold text-[#142033] dark:text-white flex items-center gap-2">
-            <HeartPulse className="h-4 w-4 text-[#FF6B00]" />
+        <div className="border-b border-border pb-2">
+          <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+            <HeartPulse className="h-4 w-4 text-primary" />
             <span>Blood Pressure & Laboratory Measurements</span>
           </h3>
-          <p className="text-xs text-[#667085] dark:text-slate-400">
+          <p className="text-xs text-muted-foreground">
             Enter recent clinical test results. You may select "I don't know" if lab values are unavailable.
           </p>
         </div>
 
         {/* Blood Pressure */}
-        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-[#1A2639]/50 p-4 space-y-3">
+        <div className="rounded-2xl border border-border bg-surface-inset p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#142033] dark:text-slate-200">
+            <span className="text-xs font-semibold text-foreground">
               Blood Pressure (mmHg)
             </span>
-            <label className="flex items-center gap-2 cursor-pointer text-xs text-[#667085] dark:text-slate-300">
+            <label className="flex items-center gap-2 cursor-pointer text-xs text-muted-foreground">
               <input
                 type="checkbox"
                 checked={data.bloodPressureUnknown || false}
@@ -83,7 +90,7 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
                     bloodPressureDiastolic: e.target.checked ? undefined : data.bloodPressureDiastolic,
                   })
                 }
-                className="rounded border-[#D9E1EA] text-[#FF6B00] accent-[#FF6B00]"
+                className="rounded border-input-border text-primary accent-primary"
               />
               <span>I don't know my blood pressure</span>
             </label>
@@ -92,7 +99,7 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
           {!data.bloodPressureUnknown && (
             <div className="grid grid-cols-2 gap-4 animate-in fade-in duration-200">
               <div>
-                <label className="block text-[11px] font-medium text-[#667085] dark:text-slate-400 mb-1">
+                <label className="block text-[11px] font-medium text-muted-foreground mb-1">
                   Systolic (Upper, e.g. 120)
                 </label>
                 <input
@@ -106,11 +113,11 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
                     })
                   }
                   placeholder="120"
-                  className="w-full rounded-xl border border-[#D9E1EA] dark:border-slate-700 bg-white dark:bg-[#142033] py-2 px-3 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none focus:border-[#FF6B00]"
+                  className="w-full rounded-xl border border-input-border bg-input-bg py-2 px-3 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none focus:border-input-focus focus:ring-2 focus:ring-ring/20"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-[#667085] dark:text-slate-400 mb-1">
+                <label className="block text-[11px] font-medium text-muted-foreground mb-1">
                   Diastolic (Lower, e.g. 80)
                 </label>
                 <input
@@ -124,7 +131,7 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
                     })
                   }
                   placeholder="80"
-                  className="w-full rounded-xl border border-[#D9E1EA] dark:border-slate-700 bg-white dark:bg-[#142033] py-2 px-3 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none focus:border-[#FF6B00]"
+                  className="w-full rounded-xl border border-input-border bg-input-bg py-2 px-3 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none focus:border-input-focus focus:ring-2 focus:ring-ring/20"
                 />
               </div>
             </div>
@@ -132,21 +139,21 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
         </div>
 
         {/* Cholesterol Panel */}
-        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-[#1A2639]/50 p-4 space-y-3">
+        <div className="rounded-2xl border border-border bg-surface-inset p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[#142033] dark:text-slate-200">
+            <span className="text-xs font-semibold text-foreground">
               Lipid & Cholesterol Profile
             </span>
             <div className="flex items-center gap-3">
               {/* Unit selector */}
-              <div className="flex items-center text-[10px] font-semibold bg-slate-200 dark:bg-slate-700 rounded-lg p-0.5">
+              <div className="flex items-center text-[10px] font-semibold bg-secondary border border-border rounded-lg p-0.5">
                 <button
                   type="button"
                   onClick={() => onChange({ cholesterolUnit: "mg/dL" })}
                   className={`px-2 py-0.5 rounded ${
                     data.cholesterolUnit !== "mmol/L"
-                      ? "bg-[#FF6B00] text-white shadow-sm"
-                      : "text-slate-600 dark:text-slate-300"
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   mg/dL
@@ -156,15 +163,15 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
                   onClick={() => onChange({ cholesterolUnit: "mmol/L" })}
                   className={`px-2 py-0.5 rounded ${
                     data.cholesterolUnit === "mmol/L"
-                      ? "bg-[#FF6B00] text-white shadow-sm"
-                      : "text-slate-600 dark:text-slate-300"
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   mmol/L
                 </button>
               </div>
 
-              <label className="flex items-center gap-1.5 cursor-pointer text-xs text-[#667085] dark:text-slate-300">
+              <label className="flex items-center gap-1.5 cursor-pointer text-xs text-muted-foreground">
                 <input
                   type="checkbox"
                   checked={data.cholesterolUnknown || false}
@@ -177,7 +184,7 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
                       cholesterolTriglycerides: e.target.checked ? undefined : data.cholesterolTriglycerides,
                     })
                   }
-                  className="rounded border-[#D9E1EA] text-[#FF6B00] accent-[#FF6B00]"
+                  className="rounded border-input-border text-primary accent-primary"
                 />
                 <span>I don't know my cholesterol</span>
               </label>
@@ -187,7 +194,7 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
           {!data.cholesterolUnknown && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 animate-in fade-in duration-200">
               <div>
-                <label className="block text-[11px] font-medium text-[#667085] dark:text-slate-400 mb-1">
+                <label className="block text-[11px] font-medium text-muted-foreground mb-1">
                   Total
                 </label>
                 <input
@@ -199,12 +206,12 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
                     })
                   }
                   placeholder="e.g. 190"
-                  className="w-full rounded-xl border border-[#D9E1EA] dark:border-slate-700 bg-white dark:bg-[#142033] py-2 px-3 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none focus:border-[#FF6B00]"
+                  className="w-full rounded-xl border border-input-border bg-input-bg py-2 px-3 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none focus:border-input-focus focus:ring-2 focus:ring-ring/20"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-[#667085] dark:text-slate-400 mb-1">
+                <label className="block text-[11px] font-medium text-muted-foreground mb-1">
                   LDL ("Bad")
                 </label>
                 <input
@@ -216,12 +223,12 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
                     })
                   }
                   placeholder="e.g. 110"
-                  className="w-full rounded-xl border border-[#D9E1EA] dark:border-slate-700 bg-white dark:bg-[#142033] py-2 px-3 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none focus:border-[#FF6B00]"
+                  className="w-full rounded-xl border border-input-border bg-input-bg py-2 px-3 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none focus:border-input-focus focus:ring-2 focus:ring-ring/20"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-[#667085] dark:text-slate-400 mb-1">
+                <label className="block text-[11px] font-medium text-muted-foreground mb-1">
                   HDL ("Good")
                 </label>
                 <input
@@ -233,12 +240,12 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
                     })
                   }
                   placeholder="e.g. 50"
-                  className="w-full rounded-xl border border-[#D9E1EA] dark:border-slate-700 bg-white dark:bg-[#142033] py-2 px-3 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none focus:border-[#FF6B00]"
+                  className="w-full rounded-xl border border-input-border bg-input-bg py-2 px-3 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none focus:border-input-focus focus:ring-2 focus:ring-ring/20"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-[#667085] dark:text-slate-400 mb-1">
+                <label className="block text-[11px] font-medium text-muted-foreground mb-1">
                   Triglycerides
                 </label>
                 <input
@@ -250,7 +257,7 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
                     })
                   }
                   placeholder="e.g. 140"
-                  className="w-full rounded-xl border border-[#D9E1EA] dark:border-slate-700 bg-white dark:bg-[#142033] py-2 px-3 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none focus:border-[#FF6B00]"
+                  className="w-full rounded-xl border border-input-border bg-input-bg py-2 px-3 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none focus:border-input-focus focus:ring-2 focus:ring-ring/20"
                 />
               </div>
             </div>
@@ -260,12 +267,12 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
 
       {/* ── SECTION 2: Medical Conditions & Medications ─────────────────────── */}
       <div className="space-y-4 pt-2">
-        <div className="border-b border-slate-100 dark:border-slate-800 pb-2">
-          <h3 className="text-sm font-bold text-[#142033] dark:text-white flex items-center gap-2">
-            <Activity className="h-4 w-4 text-[#FF6B00]" />
+        <div className="border-b border-border pb-2">
+          <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+            <Activity className="h-4 w-4 text-primary" />
             <span>Pre-existing Conditions & Pharmacotherapy</span>
           </h3>
-          <p className="text-xs text-[#667085] dark:text-slate-400">
+          <p className="text-xs text-muted-foreground">
             Select recognized diagnoses and ongoing prescription regimens.
           </p>
         </div>
@@ -287,7 +294,7 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
 
         {/* Current Medications */}
         <div className="space-y-2">
-          <label className="block text-xs font-semibold text-[#142033] dark:text-slate-200">
+          <label className="block text-xs font-semibold text-foreground">
             Current Medications & Daily Regimen
           </label>
 
@@ -306,12 +313,12 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
               value={newMedDose}
               onChange={(e) => setNewMedDose(e.target.value)}
               placeholder="Dosage (e.g. 50mg daily)"
-              className="sm:w-44 rounded-xl border border-[#D9E1EA] dark:border-slate-700 bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 px-3 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none"
+              className="sm:w-44 rounded-xl border border-input-border bg-input-bg py-2.5 px-3 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none focus:border-input-focus focus:ring-2 focus:ring-ring/20"
             />
             <button
               type="button"
               onClick={handleAddMedication}
-              className="inline-flex items-center justify-center gap-1 rounded-xl bg-orange-500/15 border border-orange-500/30 text-[#FF6B00] px-4 py-2 text-xs font-semibold hover:bg-orange-500/25 transition-colors shrink-0"
+              className="inline-flex items-center justify-center gap-1 rounded-xl bg-primary/12 border border-primary/25 text-primary px-4 py-2 text-xs font-semibold hover:bg-primary/20 transition-colors shrink-0"
             >
               <Plus className="h-4 w-4" />
               <span>Add Medication</span>
@@ -324,19 +331,19 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
               {data.currentMedications.map((med, idx) => (
                 <div
                   key={idx}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#142033] px-3 py-1.5 text-xs font-medium text-[#142033] dark:text-slate-100 shadow-sm"
+                  className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-xs"
                 >
-                  <Pill className="h-3.5 w-3.5 text-orange-500" />
+                  <Pill className="h-3.5 w-3.5 text-primary" />
                   <span>{med.name}</span>
                   {med.dosage && (
-                    <span className="text-[#667085] dark:text-slate-400 font-mono">
+                    <span className="text-muted-foreground font-mono">
                       ({med.dosage})
                     </span>
                   )}
                   <button
                     type="button"
                     onClick={() => handleRemoveMedication(idx)}
-                    className="text-slate-400 hover:text-rose-500 ml-1 rounded p-0.5"
+                    className="text-muted-foreground hover:text-status-critical ml-1 rounded p-0.5"
                     title="Remove medication"
                   >
                     <Trash2 className="h-3 w-3" />
@@ -378,12 +385,12 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
 
       {/* ── SECTION 3: Lifestyle & Additional Info ──────────────────────────── */}
       <div className="space-y-4 pt-2">
-        <div className="border-b border-slate-100 dark:border-slate-800 pb-2">
-          <h3 className="text-sm font-bold text-[#142033] dark:text-white flex items-center gap-2">
-            <Moon className="h-4 w-4 text-[#FF6B00]" />
+        <div className="border-b border-border pb-2">
+          <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+            <Moon className="h-4 w-4 text-primary" />
             <span>Lifestyle & Behavioral Factors</span>
           </h3>
-          <p className="text-xs text-[#667085] dark:text-slate-400">
+          <p className="text-xs text-muted-foreground">
             Clinical context for personalized AI disease risk scoring.
           </p>
         </div>
@@ -423,7 +430,7 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
           <div className="space-y-1.5">
             <label
               htmlFor="field-sleep"
-              className="block text-xs font-semibold text-[#142033] dark:text-slate-200"
+              className="block text-xs font-semibold text-foreground"
             >
               Sleep Duration (hrs / night)
             </label>
@@ -432,39 +439,41 @@ export function Step3Medical({ data, onChange, onNext, onBack }: Step3MedicalPro
               type="number"
               min={2}
               max={18}
-              value={data.sleepDurationHours || 7}
+              value={data.sleepDurationHours ?? ""}
               onChange={(e) =>
                 onChange({
                   sleepDurationHours: e.target.value === "" ? undefined : Number(e.target.value),
                 })
               }
               placeholder="e.g. 7"
-              className="w-full rounded-xl border border-[#D9E1EA] dark:border-slate-700/80 bg-[#F7F9FC] dark:bg-[#1A2639]/90 py-2.5 px-3.5 text-sm text-[#142033] dark:text-slate-100 placeholder:text-[#667085]/60 focus:outline-none"
+              className="w-full rounded-xl border border-input-border bg-input-bg py-2.5 px-3.5 text-sm text-foreground placeholder:text-input-placeholder focus:outline-none focus:border-input-focus focus:ring-2 focus:ring-ring/20"
             />
           </div>
         </div>
       </div>
 
       {/* Navigation Buttons */}
-      <div className="pt-4 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-5 py-2.5 text-sm font-semibold text-[#142033] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          <span>Back</span>
-        </button>
+      {!hideNavButtons && (
+        <div className="pt-4 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-2 rounded-xl border border-border bg-secondary hover:bg-secondary-hover px-5 py-2.5 text-sm font-semibold text-secondary-foreground transition-colors"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={onNext}
-          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#FF8A00] px-6 py-2.5 text-sm font-semibold text-white shadow-md shadow-orange-500/20 hover:from-orange-600 hover:to-amber-600 hover:shadow-lg transition-all"
-        >
-          <span>Continue to Symptoms & Wearable</span>
-          <ArrowRight className="h-4 w-4" />
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={onNext}
+            className="inline-flex items-center gap-2 rounded-xl bg-primary hover:bg-primary-hover px-6 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span>Continue to Symptoms & Wearable</span>
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

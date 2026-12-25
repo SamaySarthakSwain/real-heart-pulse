@@ -18,6 +18,8 @@ export interface SensorPacket {
   threshold?: number;
   /** LM35 body/skin temperature in degrees Celsius. */
   temperature?: number;
+  /** On-die sensor chip temperature (BMI323 / MAX30102), kept separate from LM35 body temperature. */
+  chipTemperature?: number;
   /** BMI323 accelerometer, g. */
   accelX?: number;
   accelY?: number;
@@ -49,9 +51,32 @@ export type DataState = "NO_DATA" | "RECEIVING" | "STALE";
 
 export type TransportType = "serial" | "websocket";
 
+export type TelemetryErrorCategory =
+  | "SERIAL_CONNECTION_ERROR"
+  | "SERIAL_DISCONNECTED"
+  | "SERIAL_PARSE_ERROR"
+  | "SENSOR_INITIALIZATION_ERROR"
+  | "PPG_SENSOR_ERROR"
+  | "ECG_SENSOR_ERROR"
+  | "INVALID_SENSOR_DATA"
+  | "SIGNAL_QUALITY_ERROR"
+  | "GRAPH_RENDER_ERROR"
+  | "DATA_PROCESSING_ERROR"
+  | "MONITORING_TIMEOUT"
+  | "MEMORY_OR_PERFORMANCE_WARNING";
+
+export interface TelemetryErrorEvent {
+  id: number;
+  timestamp: number;
+  category: TelemetryErrorCategory;
+  message: string;
+  recoverable: boolean;
+}
+
 export interface TransportEvents {
   onData: (line: string) => void;
-  onError: (message: string) => void;
+  onBytes?: (byteCount: number) => void;
+  onError: (message: string, category?: TelemetryErrorCategory) => void;
   onConnectionChange: (state: ConnectionState, detail?: string) => void;
 }
 
@@ -59,6 +84,7 @@ export interface Transport {
   readonly type: TransportType;
   connect(): Promise<void>;
   disconnect(): Promise<void>;
+  wake?(): Promise<void>;
   isConnected(): boolean;
   deviceName(): string | null;
 }

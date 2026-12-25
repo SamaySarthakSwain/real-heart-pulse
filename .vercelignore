@@ -1,0 +1,37 @@
+# Non-web directories & large local assets excluded from Vercel deployment uploads
+cardiac_ml_studio/
+android/
+firmware/
+research-workspace/
+graphify-out/
+scroll-video/
+docs/
+Plugins/
+.agents/
+.lovable/
+.spacefast/
+.git/
+
+# Local office exports & source media duplicates
+/*.docx
+/*.pptx
+/*.pdf
+/*.mp4
+!public/videos/*.mp4
+Ear_to_Heart_Interactive_SlideDeck.html
+download_dataset.py
+COMPLETE_ML_SYSTEM_ALGORITHMS_AND_GRAPHS.md
+ORIGINAL_MODEL_ANALYSIS_AND_GRAPHS.md
+ML model Summary.md
+
+# Local env files & build caches (never upload secrets)
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+dist-ssr/
+.output/
+.nitro/
+.tanstack/
+*.log

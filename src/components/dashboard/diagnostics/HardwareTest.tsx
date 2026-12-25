@@ -1,8 +1,23 @@
+import { useShallow } from "zustand/react/shallow";
 import { useSensorStore } from "@/store/sensorStore";
 import { StatusPill, type PillTone } from "@/components/dashboard/StatusPill";
 
 export function HardwareTest() {
-  const s = useSensorStore();
+  const s = useSensorStore(
+    useShallow((st) => ({
+      connectionState: st.connectionState,
+      transportType: st.transportType,
+      packetsReceived: st.packetsReceived,
+      packetsProcessed: st.packetsProcessed,
+      ecgSamples: st.ecgSamples,
+      ppgIRCurrent: st.ppgIRCurrent,
+      ppgRedCurrent: st.ppgRedCurrent,
+      bpmUpdates: st.bpmUpdates,
+      spo2Updates: st.spo2Updates,
+      temperatureUpdates: st.temperatureUpdates,
+      imuUpdates: st.imuUpdates,
+    })),
+  );
 
   const checks: Array<[string, boolean, boolean]> = [
     ["ESP32", s.connectionState === "CONNECTED", s.connectionState === "ERROR"],

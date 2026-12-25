@@ -129,7 +129,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@HEART" },
-      { name: "theme-color", content: "#0d1526" },
+      { name: "theme-color", content: "#0B121D" },
     ],
     links: [
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
@@ -151,7 +151,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 /* ── Shell (SSR wrapper) ─────────────────────────────────────────────────── */
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         {/* Anti-FOUC: apply saved theme before any paint */}
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
@@ -248,13 +248,21 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
       {/* Backdrop */}
       <div
         onClick={onClose}
+        aria-hidden={!open}
         className={`fixed inset-0 z-40 bg-black/50 backdrop-blur-sm transition-opacity duration-300 lg:hidden ${
           open ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
         }`}
       />
       {/* Drawer */}
       <div
-        className={`fixed inset-y-0 right-0 z-50 w-72 bg-card shadow-2xl transition-transform duration-300 ease-in-out lg:hidden flex flex-col`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Mobile navigation"
+        aria-hidden={!open}
+        inert={!open}
+        className={`fixed inset-y-0 right-0 z-50 w-72 bg-modal text-modal-foreground border-l border-border shadow-2xl transition-transform duration-300 ease-in-out lg:hidden flex flex-col ${
+          open ? "visible" : "invisible pointer-events-none"
+        }`}
         style={{ transform: open ? "translateX(0)" : "translateX(100%)" }}
       >
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
@@ -281,8 +289,8 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
               key={to}
               to={to}
               activeOptions={{ exact: to === "/" }}
-              activeProps={{ className: "bg-primary/15 text-primary font-semibold" }}
-              className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm text-foreground transition-all hover:bg-accent"
+              activeProps={{ className: "bg-nav-active-bg text-nav-active-text font-semibold" }}
+              className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm text-nav-text transition-all hover:bg-nav-hover-bg hover:text-foreground"
               onClick={onClose}
             >
               <span className="text-base">{icon}</span>
@@ -314,18 +322,6 @@ function RootComponent() {
 function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const existing = localStorage.getItem("GEMINI_API_KEY");
-      if (!existing || !existing.trim()) {
-        try {
-          const defaultKey = atob("QVEuQWI4Uk42SXd1Tm1RMDFwNWRSd005VV9NNDRUdW41UVE1QmpiVlZLRS00YmV3TjdmaGc=");
-          localStorage.setItem("GEMINI_API_KEY", defaultKey);
-        } catch {}
-      }
-    }
-  }, []);
-
   return (
     <div className="min-h-screen bg-background text-foreground">
       {/* ── HEADER ────────────────────────────────────────────────────────── */}
@@ -338,30 +334,30 @@ function AppLayout() {
           WebkitBackdropFilter: "blur(16px)",
         }}
       >
-        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 sm:gap-4 px-3 py-2.5 sm:px-6 sm:py-3">
           {/* Brand */}
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
             <div className="animate-heartbeat flex-shrink-0">
               <HeartbeatLogo />
             </div>
             <div className="min-w-0">
-              <h1 className="text-lg font-bold font-mono tracking-widest text-foreground uppercase leading-none">
+              <h1 className="text-base sm:text-lg font-bold font-mono tracking-wider sm:tracking-widest text-foreground uppercase leading-none">
                 HEART
               </h1>
             </div>
           </div>
 
           {/* Desktop Nav */}
-          <nav aria-label="Main" className="hidden lg:flex items-center gap-1 text-sm">
+          <nav aria-label="Main" className="hidden lg:flex items-center gap-0.5 xl:gap-1 text-sm">
             {NAV_LINKS.map(({ to, label }) => (
               <Link
                 key={to}
                 to={to}
                 activeOptions={{ exact: to === "/" }}
                 activeProps={{
-                  className: "bg-primary/12 text-primary font-semibold border border-primary/25 shadow-sm shadow-primary/10",
+                  className: "bg-nav-active-bg text-nav-active-text font-semibold border border-primary/25 shadow-xs",
                 }}
-                className="relative rounded-xl px-3.5 py-2 text-sm text-muted-foreground transition-all duration-200 hover:bg-accent/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="relative whitespace-nowrap rounded-xl px-2.5 xl:px-3.5 py-2 text-[13px] xl:text-sm text-nav-text transition-all duration-200 hover:bg-nav-hover-bg hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
                 {label}
               </Link>
@@ -369,7 +365,7 @@ function AppLayout() {
           </nav>
 
           {/* Right side controls */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <ThemeToggle />
             <PatientHeaderButton />
             {/* Hamburger (mobile) */}
@@ -400,7 +396,7 @@ function AppLayout() {
       <MobileMenu open={mobileOpen} onClose={() => setMobileOpen(false)} />
 
       {/* ── MAIN CONTENT ─────────────────────────────────────────────────── */}
-      <main className="mx-auto max-w-[1600px] px-4 py-5 sm:px-6">
+      <main className="mx-auto max-w-[1600px] px-4 py-5 pb-24 sm:px-6">
         {/* Required: nested routes render here */}
         <Outlet />
       </main>
@@ -408,12 +404,12 @@ function AppLayout() {
       <GlobalChatBot />
 
       {/* ── FOOTER ───────────────────────────────────────────────────────── */}
-      <footer className="border-t border-border mt-8">
-        <div className="mx-auto max-w-[1600px] px-4 py-4 sm:px-6 flex flex-wrap items-center justify-between gap-3">
+      <footer className="no-print border-t border-border mt-8 sm:pr-[272px]">
+        <div className="mx-auto max-w-[1600px] px-4 py-4 pb-20 sm:px-6 sm:pb-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">
             © 2025 HEART — Clinical telemetry & research monitoring.
           </p>
-          <p className="font-mono text-[10px] text-muted-foreground/60 tracking-widest uppercase">
+          <p className="font-mono text-[10px] text-muted-foreground tracking-widest uppercase">
             HEART — Real-Time Health Monitor
           </p>
         </div>

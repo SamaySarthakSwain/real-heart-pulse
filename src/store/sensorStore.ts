@@ -3,6 +3,7 @@ import { RingBuffer } from "@/utils/buffers";
 import type { ClinicalSynthesisResult } from "@/types/gemini";
 import {
   DEFAULT_PARSER_OPTIONS,
+  inferFingerPresence,
   parseLine,
   type ParserOptions,
 } from "@/services/parser/packetParser";
@@ -13,6 +14,8 @@ import type {
   ConnectionState,
   DataState,
   SensorPacket,
+  TelemetryErrorCategory,
+  TelemetryErrorEvent,
   Transport,
   TransportType,
 } from "@/types/sensor";
@@ -73,6 +76,8 @@ export const buffers = {
   ecg: new RingBuffer(DEFAULT_SETTINGS.ecgBufferSize),
   ppgIR: new RingBuffer(DEFAULT_SETTINGS.ppgBufferSize),
   ppgRed: new RingBuffer(DEFAULT_SETTINGS.ppgBufferSize),
+  ppgIRRaw: new RingBuffer(DEFAULT_SETTINGS.ppgBufferSize),
+  ppgRedRaw: new RingBuffer(DEFAULT_SETTINGS.ppgBufferSize),
   ppgWave: new RingBuffer(DEFAULT_SETTINGS.ppgBufferSize),
   bpm: new RingBuffer(DEFAULT_SETTINGS.vitalsBufferSize),
   spo2: new RingBuffer(DEFAULT_SETTINGS.vitalsBufferSize),
@@ -81,7 +86,9 @@ export const buffers = {
 };
 
 export const sessionRows: SessionRow[] = [];
-const MAX_SESSION_ROWS = 500_000;
+const MAX_SESSION_ROWS = 100_000;
+const MAX_RAW_LOG = 100;
+const MAX_ERROR_LOG = 50;
 
 interface Counters {
   packetsReceived: number;
@@ -104,8 +111,12 @@ export interface SensorState extends Counters {
   transportType: TransportType;
   deviceName: string | null;
   lastError: string | null;
+  lastErrorCategory: TelemetryErrorCategory | null;
+  errorLog: TelemetryErrorEvent[];
   dataState: DataState;
   lastPacketTime: number | null;
+  connectedAt: number | null;
+  bytesReceived: number;
   lastValidPacket: SensorPacket | null;
   latencyMs: number | null;
   packetsPerSecond: number;
@@ -116,6 +127,8 @@ export interface SensorState extends Counters {
   ecgCurrent: number | null;
   ppgIRCurrent: number | null;
   ppgRedCurrent: number | null;
+  ppgIRRaw: number | null;
+  ppgRedRaw: number | null;
   fingerPresent: boolean;
   ecgLeadOff: boolean;
   signalQuality: number | null;
@@ -150,6 +163,7 @@ export interface SensorState extends Counters {
 
   connect: () => Promise<void>;
   disconnect: () => Promise<void>;
+  wakeSerial: () => Promise<void>;
   ingestLine: (line: string) => void;
   setSettings: (patch: Partial<Settings>) => void;
   setPaused: (paused: boolean) => void;
@@ -158,6 +172,12 @@ export interface SensorState extends Counters {
   stopSession: () => void;
   clearSession: () => void;
   clearRawLog: () => void;
+  clearErrorLog: () => void;
+  recordError: (
+    category: TelemetryErrorCategory,
+    message: string,
+    recoverable?: boolean,
+  ) => void;
   resetStats: () => void;
 }
 
@@ -175,11 +195,32 @@ const emptyCounters: Counters = {
   imuUpdates: 0,
 };
 
+export const FINGER_OFF_DEBOUNCE_MS = 8000;
+
 let transport: Transport | null = null;
+let connectInFlight: Promise<void> | null = null;
 let rawId = 0;
+let errId = 0;
+let sessionCapWarned = false;
+let lastValidOpticalTime = 0;
+const lastCategoryLogAt = new Map<TelemetryErrorCategory, number>();
 const recentPacketTimes: number[] = [];
 const recentEcgTimes: number[] = [];
 const recentPpgTimes: number[] = [];
+
+function buildErrorEvent(
+  category: TelemetryErrorCategory,
+  message: string,
+  recoverable = true,
+): TelemetryErrorEvent {
+  return {
+    id: ++errId,
+    timestamp: Date.now(),
+    category,
+    message,
+    recoverable,
+  };
+}
 
 function rate(times: number[], now: number) {
   while (times.length > 0 && now - (times[0] as number) > 1000) times.shift();
@@ -194,10 +235,14 @@ export const useSensorStore = create<SensorState>((set, get) => ({
   transportType: "serial",
   deviceName: null,
   lastError: null,
+  lastErrorCategory: null,
+  errorLog: [],
   dataState: "NO_DATA",
   lastPacketTime: null,
   lastValidPacket: null,
   latencyMs: null,
+  connectedAt: null,
+  bytesReceived: 0,
   packetsPerSecond: 0,
   ecgSampleRate: 0,
   ppgSampleRate: 0,
@@ -206,6 +251,8 @@ export const useSensorStore = create<SensorState>((set, get) => ({
   ecgCurrent: null,
   ppgIRCurrent: null,
   ppgRedCurrent: null,
+  ppgIRRaw: null,
+  ppgRedRaw: null,
   fingerPresent: false,
   ecgLeadOff: true,
   signalQuality: null,
@@ -240,70 +287,143 @@ export const useSensorStore = create<SensorState>((set, get) => ({
   setAiDiagnosisResult: (data: any) =>
     set({
       aiPrimaryDiagnosis: data?.primary_diagnosis ?? null,
-      aiConfidence: data?.primary_confidence ?? null,
+      aiConfidence: data?.primary_confidence ?? data?.confidence ?? null,
       aiDetailedAnalysis: data?.detailed_analysis ?? null,
       gradcamAttribution: data?.gradcam_1d_attribution ?? null,
       sqiScore: data?.sqi_assessment?.overall_sqi ?? null,
       sqiStatus: data?.sqi_assessment?.decision ?? null,
     }),
 
+  recordError: (category, message, recoverable = true) => {
+    const now = Date.now();
+    const lastAt = lastCategoryLogAt.get(category) ?? 0;
+    // Throttle noisy categories (parse/validation) to avoid UI flooding
+    if (
+      (category === "SERIAL_PARSE_ERROR" || category === "INVALID_SENSOR_DATA") &&
+      now - lastAt < 3000
+    ) {
+      return;
+    }
+    lastCategoryLogAt.set(category, now);
+    const evt = buildErrorEvent(category, message, recoverable);
+    set((s) => ({
+      lastError: message,
+      lastErrorCategory: category,
+      errorLog: [evt, ...s.errorLog].slice(0, MAX_ERROR_LOG),
+    }));
+  },
+
+  clearErrorLog: () => set({ errorLog: [], lastError: null, lastErrorCategory: null }),
+
   connect: async () => {
-    if (transport?.isConnected()) return;
-    const { settings } = get();
-    const events = {
-      onData: (line: string) => get().ingestLine(line),
-      onError: (message: string) => set({ lastError: message }),
-      onConnectionChange: (state: ConnectionState, detail?: string) => {
-        set({
-          connectionState: state,
-          connectionDetail: detail ?? null,
-          deviceName: transport?.deviceName() ?? null,
-        });
-        if (state === "DISCONNECTED" || state === "ERROR") {
-          // Hard stop: no values are carried forward or invented after a drop.
-          set({
-            dataState: "NO_DATA",
-            bpm: null,
-            spo2: null,
-            ecgCurrent: null,
-            ppgIRCurrent: null,
-            ppgRedCurrent: null,
-            fingerPresent: false,
-            ecgLeadOff: true,
-            signalQuality: null,
-            temperature: null,
-            accel: null,
-            gyro: null,
-            motionMagnitude: null,
-            packetsPerSecond: 0,
-            ecgSampleRate: 0,
-            ppgSampleRate: 0,
-            latencyMs: null,
-          });
+    if (connectInFlight) return connectInFlight;
+    if (transport?.isConnected() || get().connectionState === "CONNECTING") return;
+
+    const run = async () => {
+      if (transport) {
+        try {
+          await transport.disconnect();
+        } catch {
+          /* ignore */
         }
-      },
+        transport = null;
+      }
+
+      const { settings } = get();
+      const events = {
+        onData: (line: string) => get().ingestLine(line),
+        onBytes: (count: number) =>
+          set((s) => ({ bytesReceived: s.bytesReceived + count })),
+        onError: (message: string, category: TelemetryErrorCategory = "SERIAL_CONNECTION_ERROR") =>
+          get().recordError(category, message, category !== "SERIAL_CONNECTION_ERROR"),
+        onConnectionChange: (state: ConnectionState, detail?: string) => {
+          if (state === "DISCONNECTED" || state === "ERROR") {
+            lastValidOpticalTime = 0;
+            // Atomic hard stop: no stale values are carried forward after a drop.
+            set({
+              connectionState: state,
+              connectionDetail: detail ?? null,
+              deviceName: null,
+              connectedAt: null,
+              dataState: "NO_DATA",
+              bpm: null,
+              spo2: null,
+              ecgCurrent: null,
+              ppgIRCurrent: null,
+              ppgRedCurrent: null,
+              ppgIRRaw: null,
+              ppgRedRaw: null,
+              fingerPresent: false,
+              ecgLeadOff: true,
+              signalQuality: null,
+              temperature: null,
+              accel: null,
+              gyro: null,
+              motionMagnitude: null,
+              packetsPerSecond: 0,
+              ecgSampleRate: 0,
+              ppgSampleRate: 0,
+              latencyMs: null,
+            });
+          } else {
+            set((s) => ({
+              connectionState: state,
+              connectionDetail: detail ?? null,
+              deviceName: transport?.deviceName() ?? null,
+              connectedAt: state === "CONNECTED" ? Date.now() : s.connectedAt,
+              bytesReceived: state === "CONNECTING" ? 0 : s.bytesReceived,
+              paused: state === "CONNECTED" ? false : s.paused,
+            }));
+          }
+        },
+      };
+
+      if (settings.transportType === "serial") {
+        if (!isWebSerialSupported()) {
+          get().recordError(
+            "SERIAL_CONNECTION_ERROR",
+            "Web Serial is not supported by this browser. Please use a supported Chromium-based browser such as Google Chrome or Microsoft Edge on desktop.",
+            false,
+          );
+          set({ connectionState: "ERROR" });
+          return;
+        }
+        transport = new SerialTransport(events, { baudRate: settings.baudRate });
+      } else {
+        transport = new WebSocketTransport(events, settings.websocketUrl);
+      }
+      set({
+        lastError: null,
+        lastErrorCategory: null,
+        transportType: settings.transportType,
+        paused: false,
+        bytesReceived: 0,
+      });
+      await transport.connect();
     };
 
-    if (settings.transportType === "serial") {
-      if (!isWebSerialSupported()) {
-        set({
-          lastError:
-            "Web Serial is not supported by this browser. Please use a supported Chromium-based browser such as Google Chrome or Microsoft Edge on desktop.",
-          connectionState: "ERROR",
-        });
-        return;
-      }
-      transport = new SerialTransport(events, { baudRate: settings.baudRate });
-    } else {
-      transport = new WebSocketTransport(events, settings.websocketUrl);
-    }
-    set({ lastError: null, transportType: settings.transportType });
-    await transport.connect();
+    connectInFlight = run().finally(() => {
+      connectInFlight = null;
+    });
+    return connectInFlight;
   },
 
   disconnect: async () => {
-    await transport?.disconnect();
+    const active = transport;
     transport = null;
+    try {
+      await active?.disconnect();
+    } catch {
+      /* ignore teardown errors */
+    }
+  },
+
+  wakeSerial: async () => {
+    try {
+      await transport?.wake?.();
+    } catch {
+      /* ignore */
+    }
   },
 
   ingestLine: (line: string) => {
@@ -311,8 +431,41 @@ export const useSensorStore = create<SensorState>((set, get) => ({
     if (state.paused) return;
     const now = Date.now();
     const result = parseLine(line, state.settings.parser);
-    const validation = result.packet
-      ? validatePacket(result.packet)
+    // Firmware emits 0 sentinels when finger is off or LM35/HR/SpO2 is warming up;
+    // treat exact 0 for those fields as "unset" before validation so counters aren't flooded.
+    const normalizedForValidation = result.packet ? { ...result.packet } : undefined;
+    let strippedZeroSentinel = false;
+    if (normalizedForValidation) {
+      if (normalizedForValidation.bpm === 0) {
+        delete normalizedForValidation.bpm;
+        strippedZeroSentinel = true;
+      }
+      if (normalizedForValidation.spo2 === 0) {
+        delete normalizedForValidation.spo2;
+        strippedZeroSentinel = true;
+      }
+      if (normalizedForValidation.temperature === 0) {
+        delete normalizedForValidation.temperature;
+        strippedZeroSentinel = true;
+      }
+    }
+    const remainingKeys = normalizedForValidation
+      ? Object.keys(normalizedForValidation).filter((k) => k !== "timestamp")
+      : [];
+    // If a packet only contained valid 0-sentinels (sensor warming up / finger off),
+    // count it as received heartbeat instead of spamming "Packet contained no usable measurements".
+    if (strippedZeroSentinel && remainingKeys.length === 0) {
+      set({
+        packetsReceived: state.packetsReceived + 1,
+        lastPacketTime: now,
+        dataState: "RECEIVING",
+        latencyMs: state.lastPacketTime ? now - state.lastPacketTime : null,
+      });
+      return;
+    }
+
+    const validation = normalizedForValidation
+      ? validatePacket(normalizedForValidation)
       : { ok: false, errors: [result.error ?? "Unparseable line"], packet: undefined };
 
     const patch: Partial<SensorState> = {
@@ -332,13 +485,21 @@ export const useSensorStore = create<SensorState>((set, get) => ({
         valid: validation.ok,
         errors: validation.errors,
       };
-      patch.rawLog = [entry, ...state.rawLog].slice(0, 200);
+      patch.rawLog = [entry, ...state.rawLog].slice(0, MAX_RAW_LOG);
     }
 
     if (!validation.ok || !validation.packet) {
       patch.packetsRejected = state.packetsRejected + 1;
-      if (!result.packet) patch.malformedPacketCount = state.malformedPacketCount + 1;
-      else patch.validationErrorCount = state.validationErrorCount + 1;
+      if (!result.packet) {
+        patch.malformedPacketCount = state.malformedPacketCount + 1;
+      } else {
+        patch.validationErrorCount = state.validationErrorCount + 1;
+        get().recordError(
+          "INVALID_SENSOR_DATA",
+          validation.errors[0] ?? "Rejected invalid sensor packet",
+          true,
+        );
+      }
       set(patch);
       return;
     }
@@ -346,6 +507,15 @@ export const useSensorStore = create<SensorState>((set, get) => ({
     const packet = validation.packet;
     patch.packetsProcessed = state.packetsProcessed + 1;
     patch.lastValidPacket = packet;
+    // Clear stale transient parse/validation banners automatically once valid data flows
+    if (
+      state.lastError &&
+      (state.lastErrorCategory === "INVALID_SENSOR_DATA" ||
+        state.lastErrorCategory === "SERIAL_PARSE_ERROR")
+    ) {
+      patch.lastError = null;
+      patch.lastErrorCategory = null;
+    }
     if (validation.errors.length > 0) {
       patch.validationErrorCount = state.validationErrorCount + validation.errors.length;
     }
@@ -356,40 +526,75 @@ export const useSensorStore = create<SensorState>((set, get) => ({
     // -----------------------------------------------------------------
     // Physical contact verification: Finger detection & Leads-off gating
     // -----------------------------------------------------------------
-    // Calibrated for MAX30102: ambient room air is ~30 counts,
-    // while human finger contact is >= 400 counts (typically 1000 - 3500).
-    const rawOptical = Math.max(packet.ppgIR ?? 0, packet.ppgRed ?? 0);
-    const hasFinger =
-      packet.fingerPresent !== undefined
-        ? packet.fingerPresent
-        : rawOptical >= 400;
+    // Always store raw optical levels & diagnostic ring buffers (never marked LIVE unless gated)
+    if (packet.ppgIR !== undefined) {
+      patch.ppgIRRaw = packet.ppgIR;
+      if (packet.ppgIR > 0) buffers.ppgIRRaw.push(packet.ppgIR, now);
+    }
+    if (packet.ppgRed !== undefined) {
+      patch.ppgRedRaw = packet.ppgRed;
+      if (packet.ppgRed > 0) buffers.ppgRedRaw.push(packet.ppgRed, now);
+    }
+
+    // Require BOTH IR and RED channels to exceed the contact threshold when
+    // present, preventing false positives from ambient light/bleed (e.g. IR=7, RED=1587).
+    // Once contact is established, apply a 2.5s debounce so brief finger shifts or
+    // single-sample sensor glitches do NOT flash "NO FINGER" or blank the live graphs.
+    const hasOpticalFields =
+      packet.fingerPresent !== undefined ||
+      packet.ppgIR !== undefined ||
+      packet.ppgRed !== undefined;
+    const hasOpticalSignal = packet.ppgIR !== undefined || packet.ppgRed !== undefined;
+    const inferredFinger = inferFingerPresence(packet.ppgIR, packet.ppgRed);
+    const opticalContactOk = inferredFinger !== false;
+    // When optical channels (IR/RED) are present, real measured light reflection is the
+    // source of truth so a stale/swapped firmware Finger:0 flag can never drop live readings
+    // (e.g. raw IR 4141 · RED 179154).
+    const rawHasFinger = hasOpticalFields
+      ? hasOpticalSignal && inferredFinger !== undefined
+        ? inferredFinger
+        : (packet.fingerPresent ?? false)
+      : state.fingerPresent;
+
+    let hasFinger = rawHasFinger;
+    if (rawHasFinger) {
+      lastValidOpticalTime = now;
+    } else if (state.fingerPresent && now - lastValidOpticalTime < FINGER_OFF_DEBOUNCE_MS) {
+      // Hold contact state smoothly during brief glitch/repositioning window
+      hasFinger = true;
+    }
 
     patch.fingerPresent = hasFinger;
 
-    const isLeadsOff =
-      packet.ecgLeadOff !== undefined
+    // Only update ecgLeadOff when the packet actually carries ECG/LeadsOff fields
+    const hasEcgFields = packet.ecgLeadOff !== undefined || packet.ecg !== undefined;
+    const isLeadsOff = hasEcgFields
+      ? packet.ecgLeadOff !== undefined
         ? packet.ecgLeadOff
-        : (packet.ecg === undefined || packet.ecg === 0);
+        : (packet.ecg === undefined || packet.ecg === 0)
+      : state.ecgLeadOff;
 
     patch.ecgLeadOff = isLeadsOff;
 
-    // ECG: gatekeep against leads-off
-    if (!isLeadsOff && packet.ecg !== undefined && packet.ecg > 0) {
-      buffers.ecg.push(packet.ecg, now);
-      recentEcgTimes.push(now);
-      patch.ecgCurrent = packet.ecg;
-      patch.ecgSamples = state.ecgSamples + 1;
-      patch.ecgSampleRate = rate(recentEcgTimes, now);
-      patch.lastEcgTime = now;
-    } else {
-      patch.ecgCurrent = null;
-      if (isLeadsOff) {
-        patch.lastEcgTime = null;
+    // ECG: gatekeep against leads-off (only act on packets that carry ECG data)
+    if (hasEcgFields) {
+      if (!isLeadsOff && packet.ecg !== undefined && packet.ecg > 0) {
+        buffers.ecg.push(packet.ecg, now);
+        recentEcgTimes.push(now);
+        patch.ecgCurrent = packet.ecg;
+        patch.ecgSamples = state.ecgSamples + 1;
+        patch.ecgSampleRate = rate(recentEcgTimes, now);
+        patch.lastEcgTime = now;
+      } else {
+        patch.ecgCurrent = null;
+        if (isLeadsOff) {
+          patch.lastEcgTime = null;
+        }
       }
     }
 
-    // PPG (MAX30102): gatekeep against absent finger / ambient light
-    if (hasFinger && rawOptical >= 400) {
+    // PPG (MAX30102): push only verified contact samples; hold display smoothly during debounce
+    if (rawHasFinger && opticalContactOk) {
       if (packet.ppgIR !== undefined && packet.ppgIR > 0) {
         buffers.ppgIR.push(packet.ppgIR, now);
         recentPpgTimes.push(now);
@@ -412,13 +617,10 @@ export const useSensorStore = create<SensorState>((set, get) => ({
       if (packet.ppgWave !== undefined) {
         buffers.ppgWave.push(packet.ppgWave, now);
       }
-    } else {
+    } else if (!hasFinger) {
       patch.ppgIRCurrent = null;
       patch.ppgRedCurrent = null;
-      // Allow a 2.5s grace period for lastPpgTime so charts glide out smoothly
-      if (!hasFinger && now - (state.lastPpgTime ?? 0) > 2500) {
-        patch.lastPpgTime = null;
-      }
+      patch.lastPpgTime = null;
     }
 
     // Vitals (BPM & SpO2): only valid when finger is placed
@@ -467,27 +669,37 @@ export const useSensorStore = create<SensorState>((set, get) => ({
         y: packet.gyroY ?? state.gyro?.y ?? 0,
         z: packet.gyroZ ?? state.gyro?.z ?? 0,
       };
+      if (patch.imuUpdates === undefined) patch.imuUpdates = state.imuUpdates + 1;
       patch.lastImuTime = now;
     }
 
-    if (state.recording && sessionRows.length < MAX_SESSION_ROWS) {
-      sessionRows.push({
-        t: packet.timestamp ?? now,
-        ecg: packet.ecg,
-        ppgIR: packet.ppgIR,
-        ppgRed: packet.ppgRed,
-        bpm: packet.bpm,
-        spo2: packet.spo2,
-        signalQuality: packet.signalQuality,
-        temperature: packet.temperature,
-        accelX: packet.accelX,
-        accelY: packet.accelY,
-        accelZ: packet.accelZ,
-        gyroX: packet.gyroX,
-        gyroY: packet.gyroY,
-        gyroZ: packet.gyroZ,
-      });
-      patch.recordedRows = sessionRows.length;
+    if (state.recording) {
+      if (sessionRows.length < MAX_SESSION_ROWS) {
+        sessionRows.push({
+          t: packet.timestamp ?? now,
+          ecg: packet.ecg,
+          ppgIR: packet.ppgIR,
+          ppgRed: packet.ppgRed,
+          bpm: packet.bpm,
+          spo2: packet.spo2,
+          signalQuality: packet.signalQuality,
+          temperature: packet.temperature,
+          accelX: packet.accelX,
+          accelY: packet.accelY,
+          accelZ: packet.accelZ,
+          gyroX: packet.gyroX,
+          gyroY: packet.gyroY,
+          gyroZ: packet.gyroZ,
+        });
+        patch.recordedRows = sessionRows.length;
+      } else if (!sessionCapWarned) {
+        sessionCapWarned = true;
+        get().recordError(
+          "MEMORY_OR_PERFORMANCE_WARNING",
+          `Session recording reached the ${MAX_SESSION_ROWS.toLocaleString()}-row memory safety limit.`,
+          true,
+        );
+      }
     }
 
     set(patch);
@@ -503,6 +715,8 @@ export const useSensorStore = create<SensorState>((set, get) => ({
     if (patch.ppgBufferSize) {
       buffers.ppgIR.resize(patch.ppgBufferSize);
       buffers.ppgRed.resize(patch.ppgBufferSize);
+      buffers.ppgIRRaw.resize(patch.ppgBufferSize);
+      buffers.ppgRedRaw.resize(patch.ppgBufferSize);
       buffers.ppgWave.resize(patch.ppgBufferSize);
     }
     if (patch.vitalsBufferSize) {
@@ -517,12 +731,14 @@ export const useSensorStore = create<SensorState>((set, get) => ({
   setPaused: (paused) => set({ paused }),
 
   clearWaveforms: () => {
+    lastValidOpticalTime = 0;
     Object.values(buffers).forEach((b) => b.clear());
-    set({ ecgCurrent: null, ppgIRCurrent: null, ppgRedCurrent: null });
+    set({ ecgCurrent: null, ppgIRCurrent: null, ppgRedCurrent: null, ppgIRRaw: null, ppgRedRaw: null });
   },
 
   startSession: () => {
     sessionRows.length = 0;
+    sessionCapWarned = false;
     set({ recording: true, recordingStartedAt: Date.now(), recordedRows: 0 });
   },
 
@@ -540,11 +756,15 @@ export const useSensorStore = create<SensorState>((set, get) => ({
 
 /** Marks the stream stale when no packet has arrived recently. */
 if (typeof window !== "undefined") {
-  window.setInterval(() => {
+  const staleCheckId = window.setInterval(() => {
     const s = useSensorStore.getState();
     if (s.connectionState !== "CONNECTED") return;
     if (!s.lastPacketTime) return;
     const age = Date.now() - s.lastPacketTime;
     if (age > 2000 && s.dataState !== "STALE") useSensorStore.setState({ dataState: "STALE" });
   }, 500);
+
+  if (import.meta.hot) {
+    import.meta.hot.dispose(() => window.clearInterval(staleCheckId));
+  }
 }

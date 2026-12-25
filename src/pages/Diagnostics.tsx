@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/react/shallow";
 import { useSensorStore } from "@/store/sensorStore";
 import { RawConsole } from "@/components/dashboard/diagnostics/RawConsole";
 import { PipelineFlow } from "@/components/dashboard/diagnostics/PipelineFlow";
@@ -5,7 +6,24 @@ import { HardwareTest } from "@/components/dashboard/diagnostics/HardwareTest";
 import { MedicalDisclaimer } from "@/components/dashboard/MedicalDisclaimer";
 
 export function Diagnostics() {
-  const s = useSensorStore();
+  const s = useSensorStore(
+    useShallow((st) => ({
+      packetsReceived: st.packetsReceived,
+      packetsProcessed: st.packetsProcessed,
+      packetsRejected: st.packetsRejected,
+      packetsPerSecond: st.packetsPerSecond,
+      malformedPacketCount: st.malformedPacketCount,
+      validationErrorCount: st.validationErrorCount,
+      ecgSamples: st.ecgSamples,
+      ppgSamples: st.ppgSamples,
+      bpmUpdates: st.bpmUpdates,
+      spo2Updates: st.spo2Updates,
+      ecgSampleRate: st.ecgSampleRate,
+      ppgSampleRate: st.ppgSampleRate,
+      latencyMs: st.latencyMs,
+      lastPacketTime: st.lastPacketTime,
+    })),
+  );
   const stats: Array<[string, string, string]> = [
     ["Packets received", s.packetsReceived.toLocaleString(), "📦"],
     ["Packets processed", s.packetsProcessed.toLocaleString(), "✅"],
